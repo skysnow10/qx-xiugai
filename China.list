@@ -389,6 +389,7 @@ HOST-SUFFIX,iam.cscec.com,DIRECT
 HOST-SUFFIX,iam.jc.yzw.cn,DIRECT
 HOST-SUFFIX,cscec8b.21tb.com,DIRECT
 HOST-SUFFIX,cscec.com,DIRECT
+HOST-SUFFIX,fip.cscec.com,DIRECT
 
 # > 大众点评
 HOST-SUFFIX,dianping.com,DIRECT
