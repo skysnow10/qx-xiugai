@@ -831,6 +831,7 @@ DOMAIN,pgdt.gtimg.com,reject
 DOMAIN,pgdt.ugdtimg.com,reject
 DOMAIN,splashqqlive.gtimg.com,reject
 DOMAIN,wa.gtimg.com,reject
+DOMAIN,wxing.wxs.qq.com,reject
 # DOMAIN,wxsnsdy.wxs.qq.com,reject
 # DOMAIN,wxsnsdythumb.wxs.qq.com,reject
 # > Tencent Music (TME)
