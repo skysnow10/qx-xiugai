@@ -131,7 +131,12 @@ function judge(r) {
   var d = r.json || {};
   var code = String(d.code || "");
   var msg = String(d.msg || d.message || "");
+  var status = String(d.status || "");
   if (code === "SUCCESS" || code === "success" || code === "0") {
+    // code=SUCCESS 只代表打卡动作被接收；status=PRIZE_NO_CONFIG 表示该活动当天没配奖品
+    if (status === "PRIZE_NO_CONFIG" || /未配置/.test(msg)) {
+      return { kind: "ok", msg: "已打卡（该活动今日未配置奖品，不算失败）" };
+    }
     return { kind: "ok", msg: msg || "签到成功" };
   }
   if (/已签|重复|已经签|今天.*签过/.test(msg)) {
