@@ -17,11 +17,12 @@
  * 用抓到的 Access-Token 跑，不需要青龙那套 wx_server。
  * 蜜雪接口的 sign 是 RSA-SHA256（私钥内置在脚本里，public 私钥是公开在官方小程序包里的），
  * QX 没有 crypto 模块，所以脚本内自带纯 JS 的 RSA 签名实现。
+ * 服务端会校验小程序版本号，蜜雪发新版后改下面 APP_VERSION。
  */
 
 var APP_ID = "d82be6bbc1da11eb9dd000163e122ecb";
 var API_BASE = "https://mxsa.mxbc.net/api";
-var APP_VERSION = "2.8.28";
+var APP_VERSION = "2.8.80";
 var PREFS_TOKEN = "mxbc_auth_info";
 var DEBUG = true;
 var UA_MINI = "Mozilla/5.0 (Windows NT 6.1; WOW64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/81.0.4044.138 Safari/537.36 MicroMessenger/7.0.4.501 NetType/WIFI MiniProgramEnv/Windows WindowsWechat/WMPF";
@@ -427,7 +428,7 @@ function signedGet(path, token) {
     return Promise.resolve(null);
   }
   var url = API_BASE + path + "?appId=" + APP_ID + "&t=" + t + "&sign=" + sq;
-  log("→ GET " + path);
+  log("→ GET " + path + " version=" + APP_VERSION);
   return $task.fetch({
     url: url,
     method: "GET",
