@@ -12,7 +12,7 @@ hostname = fxh.ftms.com.cn
 
 // 为什么全用 var / function：QX 重写钩子里跑的是 JavaScriptCore，
 // 老版本对箭头函数、模板字符串、const/let 支持不稳，语法报错时请求会直接卡住。
-// 这个文件只用 ES5，零依赖。
+// 这个文件只用 ES5，无外部依赖。
 
 var HOST = "https://fxh.ftms.com.cn";
 var AUTH_KEY = "fxh_auth_info";
@@ -56,7 +56,7 @@ function runTask() {
   try {
     auth = readAuth();
   } catch (e) {
-    notify("丰享汇签到失败", "没有凭证", "打开丰享汇小程序会员页抓一次");
+    notify("丰享汇签到失败", "没有凭证", "请先打开丰享汇小程序会员页抓一次");
     return $done();
   }
 
@@ -82,11 +82,7 @@ function runTask() {
     .catch(function (e) {
       var msg = String((e && (e.message || e.msg)) || e || "未知错误");
       var authFail = (e && (e.code === 401 || e.code === 403)) || /token|登录|授权|auth/i.test(msg);
-      notify(
-        "丰享汇签到失败",
-        authFail ? "凭证已失效" : "运行异常",
-        authFail ? "打开丰享汇小程序会员页重新抓一次凭证" : msg
-      );
+      notify("丰享汇签到失败", authFail ? "凭证已失效" : "运行异常", authFail ? "打开丰享汇小程序会员页重新抓一次凭证" : msg);
     })
     .then(finish, finish);
 
