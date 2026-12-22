@@ -1,11 +1,11 @@
 /*
 @Name：一汽丰田丰享汇
 @Author：skysnow10
-@Desc：抓凭证 + 每日签到 二合一（ES5，带调试日志）
+@Desc：抓凭证 + 每日签到 二合一（ES5，补 sessionKey）
 [rewrite_local]
 ^https:\/\/fxh\.ftms\.com\.cn\/fxh-bff\/app\/membership\/(pointsSum|signIn|signInList) url script-request-header https://raw.githubusercontent.com/skysnow10/qx-xiugai/main/checkin/fengxianghui.js
 [task_local]
-28 8 * * * https://raw.githubusercontent.com/skysnow10/qx-xiugai/main/checkin/fengxianghui.js, tag=丰享汇签到, enabled=true
+10 8 * * * https://raw.githubusercontent.com/skysnow10/qx-xiugai/main/checkin/fengxianghui.js, tag=丰享汇签到, enabled=true
 [MITM]
 hostname = fxh.ftms.com.cn
 */
@@ -14,7 +14,8 @@ var HOST = "https://fxh.ftms.com.cn";
 var AUTH_KEY = "fxh_auth_info";
 var NOTICE_KEY = "fxh_notice_ts";
 var DEBUG = true;
-var DEFAULT_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 MicroMessenger/8.0.47 NetType/WIFI";
+// 参考临渊版脚本：服务端校验的这个域名客户端是安卓微信小程序
+var DEFAULT_UA = "Mozilla/5.0 (Linux; Android 12; M2012K11AC Build/SKQ1.220303.001; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/134.0.6998.136 Mobile Safari/537.36 XWEB/1340129 MMWEBSDK/20240301 MMWEBID/9871 MicroMessenger/8.0.48.2580(0x28003036) WeChat/arm64 Weixin NetType/WIFI Language/zh_CN ABI/arm64 MiniProgramEnv/android";
 
 if (typeof $request !== "undefined" && $request && $request.url) {
   capture();
@@ -22,7 +23,7 @@ if (typeof $request !== "undefined" && $request && $request.url) {
   runTask();
 }
 
-// ================= 一、抓凭证：纯同步，结尾无条件 $done =================
+// ================= 一、抓凭证：纯同步 =================
 function capture() {
   try {
     var h = $request.headers || {};
@@ -32,6 +33,7 @@ function capture() {
     if (auth) {
       write(AUTH_KEY, JSON.stringify({
         authorization: auth,
+        sessionKey: pickHeader(h, "sessionkey") || auth,
         ua: pickHeader(h, "user-agent"),
         referer: pickHeader(h, "referer"),
         cookie: pickHeader(h, "cookie"),
@@ -63,7 +65,7 @@ function runTask() {
   }
 
   var headers = buildHeaders(auth);
-  log("凭证长度 " + String(auth.authorization).length + "，保存时间 " + new Date(auth.updateTime || 0).toISOString());
+  log("凭证长度 " + String(auth.authorization).length);
   log("回放 header keys=" + Object.keys(headers).join(","));
 
   var before = null;
@@ -72,7 +74,7 @@ function runTask() {
     .then(function (p) {
       before = p;
       log("签到前积分 " + p);
-      return request("/fxh-bff/app/membership/signIn", "POST", {}, headers);
+      return signIn(headers);
     })
     .then(function (res) {
       var already = isAlreadySigned(res);
@@ -94,6 +96,19 @@ function runTask() {
     .then(finish, finish);
 
   function finish() { $done(); }
+}
+
+// 签到：先 JSON，失败再试 form，两种格式都试（临渊版用的是 form + customerid）
+function signIn(headers) {
+  return request("/fxh-bff/app/membership/signIn", "POST", {}, headers)
+    .catch(function (e) {
+      log("JSON 方式签到失败，改用 form 重试：" + (e && (e.message || e)));
+      var h2 = {};
+      var k;
+      for (k in headers) h2[k] = headers[k];
+      h2["Content-Type"] = "application/x-www-form-urlencoded";
+      return requestRaw("/fxh-bff/app/membership/signIn", "POST", "", h2);
+    });
 }
 
 // ================= 三、基础能力 =================
@@ -129,7 +144,10 @@ function buildHeaders(auth) {
     if (lk === "host" || lk === "content-length" || lk === "connection") continue;
     h[k] = saved[k];
   }
-  if (auth.authorization) h["Authorization"] = auth.authorization;
+  if (auth.authorization) {
+    h["Authorization"] = auth.authorization;
+    h["sessionKey"] = auth.sessionKey || auth.authorization;
+  }
   h["Content-Type"] = "application/json";
   if (!pickHeader(h, "user-agent")) h["User-Agent"] = DEFAULT_UA;
   return h;
@@ -138,7 +156,16 @@ function buildHeaders(auth) {
 function request(path, method, body, headers) {
   var opt = { url: HOST + path, method: method, headers: headers, timeout: 15000 };
   if (method !== "GET" && method !== "HEAD") opt.body = JSON.stringify(body || {});
+  return send(opt, path, method);
+}
 
+function requestRaw(path, method, body, headers) {
+  var opt = { url: HOST + path, method: method, headers: headers, timeout: 15000 };
+  if (method !== "GET" && method !== "HEAD") opt.body = body || "";
+  return send(opt, path, method);
+}
+
+function send(opt, path, method) {
   return http(opt).then(function (resp) {
     var status = (resp && (resp.statusCode || resp.status)) || 0;
     var text = String((resp && resp.body) || "");
@@ -245,7 +272,6 @@ function log(s) {
   } catch (e) {}
 }
 
-// 存储：QX 用 $prefs，旧/其他环境用 $persistentStore
 function write(key, value) {
   try {
     if (typeof $prefs !== "undefined" && $prefs.setValueForKey) return $prefs.setValueForKey(value, key);
