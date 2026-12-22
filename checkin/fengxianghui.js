@@ -1,7 +1,7 @@
 /*
 @Name：一汽丰田丰享汇
 @Author：skysnow10
-@Desc：抓凭证 + 每日签到 二合一（ES5 兼容版，重写零阻塞）
+@Desc：抓凭证 + 每日签到 二合一（ES5，带调试日志）
 [rewrite_local]
 ^https:\/\/fxh\.ftms\.com\.cn\/fxh-bff\/app\/membership\/(pointsSum|signIn|signInList) url script-request-header https://raw.githubusercontent.com/skysnow10/qx-xiugai/main/checkin/fengxianghui.js
 [task_local]
@@ -10,13 +10,10 @@
 hostname = fxh.ftms.com.cn
 */
 
-// 为什么全用 var / function：QX 重写钩子里跑的是 JavaScriptCore，
-// 老版本对箭头函数、模板字符串、const/let 支持不稳，语法报错时请求会直接卡住。
-// 这个文件只用 ES5，无外部依赖。
-
 var HOST = "https://fxh.ftms.com.cn";
 var AUTH_KEY = "fxh_auth_info";
 var NOTICE_KEY = "fxh_notice_ts";
+var DEBUG = true;
 var DEFAULT_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 MicroMessenger/8.0.47 NetType/WIFI";
 
 if (typeof $request !== "undefined" && $request && $request.url) {
@@ -30,14 +27,18 @@ function capture() {
   try {
     var h = $request.headers || {};
     var auth = pickHeader(h, "authorization");
+    log("抓包命中 " + $request.url);
+    log("auth=" + (auth ? String(auth).slice(0, 18) + "..." : "无"));
     if (auth) {
       write(AUTH_KEY, JSON.stringify({
         authorization: auth,
         ua: pickHeader(h, "user-agent"),
         referer: pickHeader(h, "referer"),
         cookie: pickHeader(h, "cookie"),
+        headers: h,
         updateTime: Date.now()
       }));
+      log("已存凭证，header keys=" + Object.keys(h).join(","));
       var last = Number(read(NOTICE_KEY) || 0);
       if (Date.now() - last > 60 * 1000) {
         write(NOTICE_KEY, String(Date.now()));
@@ -45,7 +46,7 @@ function capture() {
       }
     }
   } catch (e) {
-    // 抓包里出任何错都不能影响小程序本身
+    log("抓包异常 " + e);
   }
   $done({});
 }
@@ -56,16 +57,21 @@ function runTask() {
   try {
     auth = readAuth();
   } catch (e) {
-    notify("丰享汇签到失败", "没有凭证", "请先打开丰享汇小程序会员页抓一次");
+    log("读凭证失败 " + e.message);
+    notify("丰享汇签到失败", "本地无凭证", e.message || "请先打开小程序抓一次");
     return $done();
   }
 
   var headers = buildHeaders(auth);
+  log("凭证长度 " + String(auth.authorization).length + "，保存时间 " + new Date(auth.updateTime || 0).toISOString());
+  log("回放 header keys=" + Object.keys(headers).join(","));
+
   var before = null;
 
   getPoints(headers)
     .then(function (p) {
       before = p;
+      log("签到前积分 " + p);
       return request("/fxh-bff/app/membership/signIn", "POST", {}, headers);
     })
     .then(function (res) {
@@ -81,8 +87,9 @@ function runTask() {
     })
     .catch(function (e) {
       var msg = String((e && (e.message || e.msg)) || e || "未知错误");
-      var authFail = (e && (e.code === 401 || e.code === 403)) || /token|登录|授权|auth/i.test(msg);
-      notify("丰享汇签到失败", authFail ? "凭证已失效" : "运行异常", authFail ? "打开丰享汇小程序会员页重新抓一次凭证" : msg);
+      var authFail = (e && (e.code === 401 || e.code === 403)) || /token|登录|授权|auth|凭证/i.test(msg);
+      log("失败 " + msg);
+      notify("丰享汇签到失败", authFail ? "凭证类报错" : "运行异常", msg);
     })
     .then(finish, finish);
 
@@ -93,7 +100,7 @@ function runTask() {
 function readAuth() {
   var raw = read(AUTH_KEY);
   if (!raw) {
-    var e1 = new Error("本地没有凭证，请先打开丰享汇小程序会员页抓一次");
+    var e1 = new Error("存储里没找到 " + AUTH_KEY);
     e1.code = 401;
     throw e1;
   }
@@ -101,12 +108,12 @@ function readAuth() {
   try {
     data = JSON.parse(raw);
   } catch (e) {
-    var e2 = new Error("本地凭证损坏，请重新打开小程序抓取");
+    var e2 = new Error("凭证 JSON 解析失败");
     e2.code = 401;
     throw e2;
   }
   if (!data || !data.authorization) {
-    var e3 = new Error("凭证里没有 Authorization，请重新抓取");
+    var e3 = new Error("凭证里没有 authorization 字段");
     e3.code = 401;
     throw e3;
   }
@@ -114,14 +121,17 @@ function readAuth() {
 }
 
 function buildHeaders(auth) {
-  var h = {
-    "Authorization": auth.authorization,
-    "Accept": "application/json, text/plain, */*",
-    "Content-Type": "application/json",
-    "User-Agent": auth.ua || DEFAULT_UA
-  };
-  if (auth.referer) h["Referer"] = auth.referer;
-  if (auth.cookie) h["Cookie"] = auth.cookie;
+  var h = {};
+  var k;
+  var saved = auth.headers || {};
+  for (k in saved) {
+    var lk = String(k).toLowerCase();
+    if (lk === "host" || lk === "content-length" || lk === "connection") continue;
+    h[k] = saved[k];
+  }
+  if (auth.authorization) h["Authorization"] = auth.authorization;
+  h["Content-Type"] = "application/json";
+  if (!pickHeader(h, "user-agent")) h["User-Agent"] = DEFAULT_UA;
   return h;
 }
 
@@ -131,16 +141,25 @@ function request(path, method, body, headers) {
 
   return http(opt).then(function (resp) {
     var status = (resp && (resp.statusCode || resp.status)) || 0;
-    var text = (resp && resp.body) || "";
+    var text = String((resp && resp.body) || "");
+    log("→ " + method + " " + path + " HTTP " + status + " | " + text.slice(0, 200));
+
+    if (status >= 400) {
+      var httpErr = new Error("HTTP " + status + "：" + text.slice(0, 160));
+      httpErr.code = status;
+      throw httpErr;
+    }
+
     var json = null;
     try {
       json = JSON.parse(text);
     } catch (e) {
-      throw new Error("接口返回非JSON（HTTP " + status + "）");
+      throw new Error("返回非JSON（HTTP " + status + "）：" + text.slice(0, 120));
     }
-    var code = firstValue(json, ["code", "status", "errcode", "errorCode"]);
+
+    var code = firstValue(json, ["code", "status", "errcode", "errorCode", "retCode"]);
     if (code !== undefined && !isOkCode(code)) {
-      var err = new Error(pickMessage(json) || ("业务码 " + code));
+      var err = new Error("业务码 " + code + "：" + (pickMessage(json) || text.slice(0, 120)));
       err.code = Number(code);
       throw err;
     }
@@ -169,7 +188,10 @@ function getPoints(headers) {
       var n = Number(v);
       return isNaN(n) ? null : n;
     })
-    .catch(function () { return null; });
+    .catch(function (e) {
+      log("查积分失败 " + (e && (e.message || e)));
+      return null;
+    });
 }
 
 function isAlreadySigned(res) {
@@ -183,12 +205,12 @@ function isAlreadySigned(res) {
 
 function isOkCode(code) {
   var c = String(code);
-  return c === "0" || c === "200" || c === "0000" || c === "success";
+  return c === "0" || c === "200" || c === "0000" || c === "success" || c === "true";
 }
 
 function pickMessage(res) {
   if (!res || typeof res !== "object") return "";
-  return res.msg || res.message || res.msgCn || res.errorMsg || res.error || "";
+  return res.msg || res.message || res.msgCn || res.errorMsg || res.error || res.desc || "";
 }
 
 function firstValue(obj, keys) {
@@ -216,7 +238,14 @@ function sleep(ms) {
   });
 }
 
-// 存储：QX 用 $prefs，旧/其他环境用 $persistentStore，两边都试
+function log(s) {
+  if (!DEBUG) return;
+  try {
+    console.log("[FXH] " + s);
+  } catch (e) {}
+}
+
+// 存储：QX 用 $prefs，旧/其他环境用 $persistentStore
 function write(key, value) {
   try {
     if (typeof $prefs !== "undefined" && $prefs.setValueForKey) return $prefs.setValueForKey(value, key);
