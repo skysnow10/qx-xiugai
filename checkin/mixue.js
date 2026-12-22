@@ -18,6 +18,8 @@
  * 蜜雪接口的 sign 是 RSA-SHA256（私钥内置在脚本里，public 私钥是公开在官方小程序包里的），
  * QX 没有 crypto 模块，所以脚本内自带纯 JS 的 RSA 签名实现。
  * 服务端会校验小程序版本号，蜜雪发新版后改下面 APP_VERSION。
+ * 签到先 GET，若返回「需要升级版本」会自动改 POST 重试一次。
+ * 抓包时若命中 signin 接口，会输出 [侦察] 开头的真实请求方法、URL 和全套请求头。
  */
 
 var APP_ID = "d82be6bbc1da11eb9dd000163e122ecb";
@@ -417,7 +419,7 @@ function mxHeaders(token) {
   };
 }
 
-function signedGet(path, token) {
+function requestSigned(method, path, body, token) {
   var t = Date.now();
   var content = "appId=" + APP_ID + "&t=" + t;
   var sq;
@@ -428,14 +430,15 @@ function signedGet(path, token) {
     return Promise.resolve(null);
   }
   var url = API_BASE + path + "?appId=" + APP_ID + "&t=" + t + "&sign=" + sq;
-  log("→ GET " + path + " version=" + APP_VERSION);
-  return $task.fetch({
-    url: url,
-    method: "GET",
-    headers: mxHeaders(token)
-  }).then(function (resp) {
+  log("→ " + method + " " + path + " version=" + APP_VERSION);
+  var opt = { url: url, method: method, headers: mxHeaders(token) };
+  if (method === "POST") {
+    opt.body = JSON.stringify(body || {});
+  }
+  return $task.fetch(opt).then(function (resp) {
     var text = resp && resp.body ? String(resp.body) : "";
-    log("← " + (resp ? resp.status : "无状态") + " " + text.substring(0, 300));
+    var st = resp ? (typeof resp.statusCode !== "undefined" ? resp.statusCode : resp.status) : "无状态";
+    log("← " + st + " " + text.substring(0, 300));
     var j = null;
     try {
       j = JSON.parse(text);
@@ -444,6 +447,22 @@ function signedGet(path, token) {
   }, function (err) {
     log("✗ " + path + " 请求失败：" + (err && err.error ? err.error : ""));
     return null;
+  });
+}
+
+function signedGet(path, token) {
+  return requestSigned("GET", path, null, token);
+}
+
+function doSignin(token) {
+  return signedGet("/v1/customer/signin", token).then(function (r) {
+    if (r && r.code === 0) {
+      return { res: r, how: "GET" };
+    }
+    log("GET 签到未通过：" + (r ? (r.msg || r.code) : "无返回") + "，改用 POST 重试");
+    return requestSigned("POST", "/v1/customer/signin", {}, token).then(function (r2) {
+      return { res: r2, how: "POST" };
+    });
   });
 }
 
@@ -469,7 +488,9 @@ function runTask() {
   }
   log("使用凭证 token长度=" + info.token.length);
 
-  signedGet("/v1/customer/signin", info.token).then(function (signRes) {
+  doSignin(info.token).then(function (out) {
+    var signRes = out.res;
+    log("签到方式：" + out.how);
     var signMsg;
     if (signRes && signRes.code === 0 && signRes.data) {
       signMsg = "签到成功，累计 " + signRes.data.ruleValueGrowth + " 天，本次 +" + signRes.data.ruleValuePoint;
@@ -496,6 +517,16 @@ function runTask() {
 /* ==================== 抓包模式 ==================== */
 function capture() {
   var headers = $request.headers || {};
+  var url = $request.url || "";
+  if (url.indexOf("/signin") >= 0) {
+    log("[侦察] " + ($request.method || "?") + " " + url);
+    try {
+      log("[侦察] headers=" + JSON.stringify(headers).substring(0, 900));
+    } catch (e) {}
+    if (typeof $request.body !== "undefined" && $request.body) {
+      log("[侦察] body=" + String($request.body).substring(0, 400));
+    }
+  }
   var token = getHeader(headers, "access-token");
   if (!token) {
     log("这次请求没带 Access-Token，跳过：" + ($request.url || ""));
