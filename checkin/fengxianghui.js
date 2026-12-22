@@ -56,7 +56,7 @@ function runTask() {
   try {
     auth = readAuth();
   } catch (e) {
-    notify("丰享汇签到失败", "没有凭证", "打开丰享汇小程序会员页抓一次');
+    notify("丰享汇签到失败", "没有凭证", "打开丰享汇小程序会员页抓一次");
     return $done();
   }
 
