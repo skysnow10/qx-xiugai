@@ -17,6 +17,9 @@
  * 青龙版只要 Cookie 里的 QWHD_SESSION_TOKEN，没有签名、没有 wx_server。
  * 这里改成抓包复用：你打开中国移动的活动页（或 APP 里的签到页），QX 把 QWHD_SESSION_TOKEN
  * 和那页的 Referer 一起存下来，定时任务用它调 domark 接口签到。
+ *
+ * 注意：Referer 里带着活动号/渠道号，必须和 token 配对使用。
+ * 多账号时每个账号单独保存自己的 Referer，不能共用一份（否则会「访问渠道未开放」）。
  */
 
 var PREFS_AUTH = "cmcc_auth_info";
@@ -24,6 +27,7 @@ var DEBUG = true;
 
 var API_URL = "https://wx.10086.cn/qwhdhub/api/mark/mark31/domark";
 var UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 16_7_15 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148/wkwebview leadeon/12.0.9/CMCCIT";
+var ACCOUNT_GAP = 1500;
 
 function log(msg) {
   if (DEBUG) {
@@ -90,20 +94,34 @@ function parseCookie(cookieText) {
   return out;
 }
 
-function doSign(token, auth) {
+/* 统一成 accounts 结构；兼容老版本的 tokens 数组 */
+function getAccounts(auth) {
+  if (auth && auth.accounts && auth.accounts.length) {
+    return auth.accounts;
+  }
+  var list = [];
+  if (auth && auth.tokens && auth.tokens.length) {
+    for (var i = 0; i < auth.tokens.length; i++) {
+      list.push({ token: auth.tokens[i], referer: auth.referer || "", ua: auth.ua || "" });
+    }
+  }
+  return list;
+}
+
+function doSign(acc) {
   var headers = {
-    "User-Agent": (auth && auth.ua) || UA,
+    "User-Agent": acc.ua || UA,
     "x-requested-with": "XMLHttpRequest",
     "Content-Type": "application/json;charset=UTF-8",
     "Accept": "*/*",
     "Accept-Language": "zh-CN,zh-Hans;q=0.9",
     "Origin": "https://wx.10086.cn",
-    "Referer": (auth && auth.referer) || "https://wx.10086.cn/qwhdhub/qwhdmark/1021122301",
+    "Referer": acc.referer || "https://wx.10086.cn/qwhdhub/qwhdmark/1021122301",
     "login-check": "1",
     "Sec-Fetch-Site": "same-origin",
     "Sec-Fetch-Mode": "cors",
     "Sec-Fetch-Dest": "empty",
-    "Cookie": "QWHD_SESSION_TOKEN=" + token
+    "Cookie": "QWHD_SESSION_TOKEN=" + acc.token
   };
   var opt = {
     url: API_URL,
@@ -111,11 +129,11 @@ function doSign(token, auth) {
     headers: headers,
     body: JSON.stringify({ date: todayStr() })
   };
-  log("POST domark date=" + todayStr());
+  log("POST domark date=" + todayStr() + " referer=" + short(acc.referer || "（无）", 70));
   return $task.fetch(opt).then(function (resp) {
     var text = resp && resp.body ? String(resp.body) : "";
     var st = resp ? (typeof resp.statusCode !== "undefined" ? resp.statusCode : resp.status) : "无状态";
-    log("← " + st + " " + short(text, 220));
+    log("← " + st + " " + short(text, 200));
     var json = null;
     try {
       json = JSON.parse(text);
@@ -142,16 +160,40 @@ function judge(r) {
   if (/已签|重复|已经签|今天.*签过/.test(msg)) {
     return { kind: "signed", msg: msg };
   }
+  // 返回 HTML「访问渠道未开放」：Referer 的活动号/渠道号和这个 token 不配对
+  if (/访问渠道未开放/.test(r.text)) {
+    return { kind: "channel", msg: "渠道校验未通过（Referer 与 token 不配对，需重抓该账号）" };
+  }
+  if (status === "NET_ERROR" || /网络异常/.test(msg)) {
+    return { kind: "net", msg: msg || "网络异常" };
+  }
   if (r.status === 401 || r.status === 403 || /登录|失效|过期|未登录|会话|session/i.test(r.text)) {
     return { kind: "auth", msg: msg || "HTTP " + r.status };
   }
-  return { kind: "fail", msg: (msg || "HTTP " + r.status) + (/^\s*$/.test(msg) ? " " + short(r.text, 120) : "") };
+  return { kind: "fail", msg: (msg || "HTTP " + r.status) + (/^\s*$/.test(msg) ? " " + short(r.text.replace(/\s+/g, " "), 100) : "") };
 }
 
 function finish(title, body) {
   log("结束：" + title + " | " + body);
   $notify("中国移动签到", title, body);
   $done();
+}
+
+/* 网络异常自动重试一次；其余直接返回结果 */
+function signWithRetry(acc, cb) {
+  doSign(acc).then(function (r) {
+    var res = judge(r);
+    if (res.kind === "net") {
+      log("网络异常，1.5 秒后重试一次");
+      setTimeout(function () {
+        doSign(acc).then(function (r2) {
+          cb(judge(r2));
+        });
+      }, 1500);
+      return;
+    }
+    cb(res);
+  });
 }
 
 function runTask() {
@@ -162,40 +204,43 @@ function runTask() {
       auth = JSON.parse(raw);
     } catch (e) {}
   }
-  var tokens = (auth && auth.tokens) || [];
-  if (!tokens.length) {
+  var accounts = getAccounts(auth);
+  if (!accounts.length) {
     finish("没有凭证", "先打开中国移动活动页/签到页，让 QX 抓一次 QWHD_SESSION_TOKEN");
     return;
   }
-  log("共 " + tokens.length + " 个账号");
+  log("共 " + accounts.length + " 个账号");
 
   var lines = [];
   var dead = [];
   var idx = 0;
 
   function next() {
-    if (idx >= tokens.length) {
-      if (dead.length) {
-        auth.tokens = tokens.filter(function (t) {
-          return dead.indexOf(t) < 0;
-        });
-        $prefs.setValueForKey(JSON.stringify(auth), PREFS_AUTH);
-      }
+    if (idx >= accounts.length) {
+      var keep = accounts.filter(function (a) {
+        return dead.indexOf(a.token) < 0;
+      });
+      auth = auth || {};
+      auth.accounts = keep;
+      delete auth.tokens;
+      delete auth.referer;
+      delete auth.ua;
+      $prefs.setValueForKey(JSON.stringify(auth), PREFS_AUTH);
+
       var okCount = lines.filter(function (l) {
         return l.indexOf("✅") === 0;
       }).length;
-      finish(okCount === tokens.length ? "全部完成" : "部分异常", lines.join("\n"));
+      finish(okCount === accounts.length ? "全部完成" : "部分异常", lines.join("\n"));
       return;
     }
-    var token = tokens[idx++];
-    doSign(token, auth).then(function (r) {
-      var res = judge(r);
+    var acc = accounts[idx++];
+    signWithRetry(acc, function (res) {
       log("账号" + idx + " → " + res.kind + " " + res.msg);
       lines.push((res.kind === "ok" || res.kind === "signed" ? "✅ " : "❌ ") + "账号" + idx + "：" + res.msg);
       if (res.kind === "auth") {
-        dead.push(token);
+        dead.push(acc.token);
       }
-      next();
+      setTimeout(next, idx < accounts.length ? ACCOUNT_GAP : 10);
     });
   }
   next();
@@ -224,25 +269,38 @@ function capture() {
       auth = {};
     }
   }
-  auth.tokens = auth.tokens || [];
+  var accounts = getAccounts(auth);
 
-  var isNew = auth.tokens.indexOf(token) < 0;
-  if (isNew) {
-    auth.tokens.push(token);
+  var acc = null;
+  for (var i = 0; i < accounts.length; i++) {
+    if (accounts[i].token === token) {
+      acc = accounts[i];
+    }
   }
+  var isNew = !acc;
+  if (isNew) {
+    acc = { token: token };
+    accounts.push(acc);
+  }
+
   var ua = getHeader(headers, "user-agent");
   if (ua) {
-    auth.ua = ua;
+    acc.ua = ua;
   }
   var referer = getHeader(headers, "referer");
   if (referer && /10086\.cn/.test(referer)) {
-    auth.referer = referer;
+    acc.referer = referer;
   }
-  auth.updateTime = Date.now();
+  acc.updateTime = Date.now();
+
+  auth.accounts = accounts;
+  delete auth.tokens;
+  delete auth.referer;
+  delete auth.ua;
   $prefs.setValueForKey(JSON.stringify(auth), PREFS_AUTH);
-  log("token " + mask(token) + (isNew ? "（新增，共" + auth.tokens.length + "个）" : "（已存在）"));
+  log("账号" + accounts.length + " token=" + mask(token) + (isNew ? "（新增）" : "（更新）") + " referer=" + short(acc.referer || "", 60));
   if (isNew) {
-    $notify("中国移动", "✅ 凭证已保存", "共 " + auth.tokens.length + " 个账号，定时任务可以自动签到了");
+    $notify("中国移动", "✅ 凭证已保存", "共 " + accounts.length + " 个账号，定时任务可以自动签到了");
   }
   $done({});
 }
