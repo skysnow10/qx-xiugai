@@ -1,7 +1,8 @@
 /*
  * 万桩充电小程序 · 去广告（QuantumultX 重写脚本）
  * 命中接口：https://webapi.wanzhuangkj.com/ad/v1/u/wz_mini_program/list
- * 处理：只删首页轮播里的美团广告（adKey = MeiTuanYouHuiQuan），其余字段原样保留
+ * 处理：清空首页轮播广告位 homepageBottomBanners（美团推广 + 吃喝玩乐入口卡）
+ * 其余字段（支付后插页、移动积分、微信广告组件配置等）原样保留
  * 日志前缀：[WZ]
  */
 
@@ -18,30 +19,20 @@
 
   var data = obj.data || {};
   var list = data.homepageBottomBanners;
-  var removed = 0;
-  if (list && list.length) {
-    var keep = [];
-    for (var i = 0; i < list.length; i++) {
-      var item = list[i] || {};
-      var adKey = item.adKey || "";
-      var label = item.label || "";
-      var path = item.path || "";
-      if (adKey === "MeiTuanYouHuiQuan" || label.indexOf("美团") >= 0 || path.toLowerCase().indexOf("/meituan/") >= 0) {
-        removed = removed + 1;
-      } else {
-        keep.push(item);
-      }
-    }
-    data.homepageBottomBanners = keep;
-  }
+  var count = list && list.length ? list.length : 0;
 
-  if (removed > 0) {
-    console.log("[WZ] 已清掉首页美团广告 " + removed + " 条，剩余轮播 " + (data.homepageBottomBanners || []).length + " 条");
+  if (count > 0) {
+    var names = [];
+    for (var i = 0; i < list.length; i++) {
+      names.push((list[i] && list[i].label) || (list[i] && list[i].adKey) || "未命名");
+    }
+    data.homepageBottomBanners = [];
     obj.data = data;
+    console.log("[WZ] 已清掉首页轮播广告 " + count + " 条：" + names.join("、"));
     $done({ body: JSON.stringify(obj) });
     return;
   }
 
-  console.log("[WZ] 本次无美团首页广告，轮播 " + (list ? list.length : 0) + " 条");
+  console.log("[WZ] 本次无首页轮播广告");
   $done({});
 })();
