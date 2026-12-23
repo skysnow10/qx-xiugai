@@ -6,7 +6,10 @@
  *   2. afterPayImg -> null               清掉支付后插页（淘客导流）
  *   3. nativeAdIdList.myBottomAd 删除      让「我的」页底部不去创建微信广告组件
  *   4. showList 去掉 myBottomAd-SHZS      同上，开关列表里也关掉
- * 其余字段（其他微信广告位、移动积分等）原样保留
+ *   5. nativeAdIdList.popUpBottomAd 删除   首页弹窗广告，不再创建组件
+ *   6. nativeAdIdList.popUpVideoAd 删除    首页弹窗视频广告，同上
+ *   7. showList 去掉 popUpBottomAd-SHZS / popUpVideoAd-SHZS
+ * 其余字段（其他微信广告位、返回顶部、商城商品、移动积分等）原样保留
  * 日志前缀：[WZ]
  */
 
@@ -50,17 +53,52 @@
     parts.push("我的页底部广告组件 myBottomAd");
   }
 
+  /* ---- 首页弹窗区：弹窗广告 + 弹窗视频广告 ---- */
+  var popKeys = ["popUpBottomAd", "popUpVideoAd"];
+  var popNames = {
+    popUpBottomAd: "首页弹窗广告",
+    popUpVideoAd: "首页弹窗视频广告"
+  };
+  if (data.nativeAdIdList) {
+    for (i = 0; i < popKeys.length; i++) {
+      if (data.nativeAdIdList[popKeys[i]]) {
+        delete data.nativeAdIdList[popKeys[i]];
+        changed = true;
+        parts.push(popNames[popKeys[i]] + "（nativeAdIdList." + popKeys[i] + "）");
+      }
+    }
+  }
+  // 个别版本把弹窗对象直接挂在 data 顶层，一并清掉
+  for (i = 0; i < popKeys.length; i++) {
+    if (data[popKeys[i]] && typeof data[popKeys[i]] === "object") {
+      delete data[popKeys[i]];
+      changed = true;
+      parts.push(popNames[popKeys[i]] + "（顶层 " + popKeys[i] + "）");
+    }
+  }
+
   if (data.showList && data.showList.length) {
+    var drop = ["myBottomAd-SHZS", "popUpBottomAd-SHZS", "popUpVideoAd-SHZS"];
     var sl = [];
+    var dropped = [];
+    var keep = true;
     for (i = 0; i < data.showList.length; i++) {
-      if (data.showList[i] !== "myBottomAd-SHZS") {
+      keep = true;
+      for (var j = 0; j < drop.length; j++) {
+        if (data.showList[i] === drop[j]) {
+          keep = false;
+          dropped.push(drop[j]);
+          break;
+        }
+      }
+      if (keep) {
         sl.push(data.showList[i]);
       }
     }
-    if (sl.length !== data.showList.length) {
+    if (dropped.length) {
       data.showList = sl;
       changed = true;
-      parts.push("开关列表去 myBottomAd-SHZS");
+      parts.push("开关列表去 " + dropped.join("、"));
     }
   }
 
