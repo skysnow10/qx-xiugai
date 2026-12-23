@@ -1,5 +1,8 @@
 #### 毒奶去广告计划 + 墨鱼
 
+# > 携程旅行
+DOMAIN, ma-adx.ctrip.com, REJECT
+
 # > 肯德基
 HOST,appprime.kfc.com.cn,REJECT
 HOST,adttrackingprd.hwwt8.com,REJECT
