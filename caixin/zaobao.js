@@ -1,11 +1,11 @@
 /*
  * 每日60秒读懂世界（微信小程序）· 去广告
- * 入口：https://zaobao.authbox.cn/api/v1/config
+ * 入口：https://zaobao.authbox.cn/api/v1/config  +  /api/v1/me
  *
- * 处理（前端靠 config 里的 unitId 动态创建广告组件，删掉即不创建）：
- *   - data.ads.slots.paper  早报页第 N 条后插入的 custom 广告
- *   - data.ads.slots.hotAll / hotRise / hotSite  热榜页广告
- *   - data.ads.interstitial 插屏（interstitialEvery / interstitialMaxPerLaunch 一并置 0）
+ * 处理（前端靠接口下发的字段决定要不要创建广告组件）：
+ *   - config: data.ads.slots.paper / hotAll / hotRise / hotSite  列表内嵌广告（删 unitId 即不创建）
+ *   - config: data.ads.interstitial 插屏（interstitialEvery / interstitialMaxPerLaunch 一并置 0）
+ *   - me: data.user.benefits.noAds 置 true（「我的」页那块写死的广告位按 VIP 权益 noAds 控制）
  *
  * 不动：rewardedVideo（积分页「看视频得积分」靠它）、VIP 套餐、海报模板、通知时间等全部原样
  * 日志前缀 [ZAOBAO]
@@ -13,6 +13,7 @@
 var TAG = "[ZAOBAO]";
 
 (function () {
+  var url = (typeof $request !== "undefined" && $request && $request.url) ? $request.url : "";
   var body = (typeof $response !== "undefined" && $response && $response.body) ? $response.body : "";
   if (!body) {
     console.log(TAG + " 响应体为空，放行");
@@ -29,6 +30,33 @@ var TAG = "[ZAOBAO]";
     return;
   }
 
+  if (/\/api\/v1\/me(\?|$)/.test(url)) {
+    handleMe(obj);
+    return;
+  }
+  handleConfig(obj);
+})();
+
+/* 「我的」页：把 VIP 权益 noAds 打开，前端据此不渲染页面广告 */
+function handleMe(obj) {
+  try {
+    var b = obj && obj.data && obj.data.user && obj.data.user.benefits;
+    if (b && b.noAds === false) {
+      b.noAds = true;
+      console.log(TAG + " 已把 benefits.noAds 置 true（我的页广告）");
+    } else if (b && b.noAds === true) {
+      console.log(TAG + " benefits.noAds 已是 true");
+    } else {
+      console.log(TAG + " 未找到 benefits.noAds，原样放行");
+    }
+  } catch (e) {
+    console.log(TAG + " me 处理异常，原样放行：" + e);
+  }
+  $done({ body: JSON.stringify(obj) });
+}
+
+/* 早报 / 热榜 / 插屏：删掉 config 下发的 unitId */
+function handleConfig(obj) {
   var changed = 0;
   try {
     var ads = obj && obj.data && obj.data.ads;
@@ -41,13 +69,13 @@ var TAG = "[ZAOBAO]";
     if (ads.slots) {
       if (clearList("slots.paper", ads.slots.paper)) {
         ads.slots.paper = [];
-        changed ++
+        changed++;
       }
       var hotKeys = ["hotAll", "hotRise", "hotSite"];
       for (var i = 0; i < hotKeys.length; i++) {
         if (clearList("slots." + hotKeys[i], ads.slots[hotKeys[i]])) {
           ads.slots[hotKeys[i]] = [];
-          changed ++
+          changed++;
         }
       }
     }
@@ -57,7 +85,7 @@ var TAG = "[ZAOBAO]";
       ads.interstitial = null;
       ads.interstitialEvery = 0;
       ads.interstitialMaxPerLaunch = 0;
-      changed ++
+      changed++;
     }
 
     // rewardedVideo 故意保留：积分页看视频得积分依赖它
@@ -73,7 +101,7 @@ var TAG = "[ZAOBAO]";
     console.log(TAG + " 去广告完成，共处理 " + changed + " 处，rewardedVideo 已保留");
   }
   $done({ body: JSON.stringify(obj) });
-})();
+}
 
 function clearList(name, arr) {
   if (arr && arr.length) {
