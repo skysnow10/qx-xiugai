@@ -1,5 +1,5 @@
 /*
- * 万桩充电 · 扇码落地页去广告（QuantumultX 重写脚本）
+ * 万桩充电 · 扫码落地页去广告（QuantumultX 重写脚本）
  * 命中接口：https://mini-h5.wanzhuangkj.com/mid/ad/v1/u/wz_mini_program/home/WebToMiniProgram
  * 为什么拦：
  *   该接口 data.adUrl 指向 https://xxxx.chenxiworks.cn/index_back.html?s=<pid>（标题「美文推荐」），
