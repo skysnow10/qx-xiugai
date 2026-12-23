@@ -1,5 +1,10 @@
 #### 毒奶去广告计划 + 墨鱼
 
+# > 肯德基
+HOST,appprime.kfc.com.cn,REJECT
+HOST,adttrackingprd.hwwt8.com,REJECT
+HOST,trackingprd.hwwt8.com,REJECT
+
 ##### 瑞幸咖啡
 host, netmanager.lkcoffee.com, reject
 ip-cidr, 119.29.29.87/32, reject
