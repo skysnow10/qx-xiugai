@@ -5,7 +5,7 @@
  * 处理（前端靠接口下发的字段决定要不要创建广告组件）：
  *   - config: data.ads.slots.paper / hotAll / hotRise / hotSite  列表内嵌广告（删 unitId 即不创建）
  *   - config: data.ads.interstitial 插屏（interstitialEvery / interstitialMaxPerLaunch 一并置 0）
- *   - me: data.user.benefits.noAds 置 true（「我的」页那块写死的广告位按 VIP 权益 noAds 控制）
+ *   - me: data.user.benefits.noAds 置 true + data.user.vip.active 置 true（试探：前端可能按会员状态隐藏「我的」页广告）
  *
  * 不动：rewardedVideo（积分页「看视频得积分」靠它）、VIP 套餐、海报模板、通知时间等全部原样
  * 日志前缀 [ZAOBAO]
@@ -37,17 +37,28 @@ var TAG = "[ZAOBAO]";
   handleConfig(obj);
 })();
 
-/* 「我的」页：把 VIP 权益 noAds 打开，前端据此不渲染页面广告 */
+/* 「我的」页：把 noAds 权益 + 会员状态都置真，看前端到底认哪个 */
 function handleMe(obj) {
   try {
-    var b = obj && obj.data && obj.data.user && obj.data.user.benefits;
-    if (b && b.noAds === false) {
-      b.noAds = true;
-      console.log(TAG + " 已把 benefits.noAds 置 true（我的页广告）");
-    } else if (b && b.noAds === true) {
-      console.log(TAG + " benefits.noAds 已是 true");
-    } else {
-      console.log(TAG + " 未找到 benefits.noAds，原样放行");
+    var user = obj && obj.data && obj.data.user;
+    if (!user) {
+      console.log(TAG + " 未找到 data.user，原样放行");
+      $done({ body: JSON.stringify(obj) });
+      return;
+    }
+
+    if (user.benefits && user.benefits.noAds !== true) {
+      user.benefits.noAds = true;
+      console.log(TAG + " 已把 benefits.noAds 置 true");
+    }
+
+    if (user.vip) {
+      if (user.vip.active !== true) {
+        user.vip.active = true;
+        console.log(TAG + " 已把 vip.active 置 true（原 expireAt=" + user.vip.expireAt + "）");
+      } else {
+        console.log(TAG + " vip.active 已是 true");
+      }
     }
   } catch (e) {
     console.log(TAG + " me 处理异常，原样放行：" + e);
