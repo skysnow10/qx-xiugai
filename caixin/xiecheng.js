@@ -1,8 +1,8 @@
 /*
- * 携程旅行 App 开屏 + 弹窗去广告（QuantumultX 重写脚本）
+ * 携程旅行 App 开屏 + 弹窗 + 信息流横幅去广告（QuantumultX 重写脚本）
  * 命中接口：https://m.ctrip.com/restapi/soa2/13916/json/tripAds
- * 处理：删 templateType 含 SPLASH（开屏）或 POP_AD（弹窗）的广告，首页信息流原样保留
- * 注意：POP_AD 也会命中签到领券、会员日这类正规活动弹窗
+ * 处理：删 templateType 含 SPLASH（开屏）/ POP_AD（弹窗）/ FEEDS_BANNER（信息流横幅）的广告
+ * 注意：POP_AD 会命中签到领券、会员日这类正规活动弹窗；FEEDS_BANNER 会命中流内的正规活动横幅
  * 日志前缀：[CTRIP-ADS]
  */
 
@@ -30,7 +30,7 @@
       for (var j = 0; j < ads.length; j++) {
         var cm = ads[j].creativeMaterial || {};
         var tpl = cm.templateType || "";
-        if (tpl.indexOf("SPLASH") >= 0 || tpl.indexOf("POP_AD") >= 0) {
+        if (tpl.indexOf("SPLASH") >= 0 || tpl.indexOf("POP_AD") >= 0 || tpl.indexOf("FEEDS_BANNER") >= 0) {
           removed = removed + 1;
         } else {
           keep.push(ads[j]);
@@ -42,7 +42,7 @@
   }
 
   if (removed > 0) {
-    console.log("[CTRIP-ADS] 已清掉开屏/弹窗广告 " + removed + " 条，保留其他广告 " + kept.length + " 条");
+    console.log("[CTRIP-ADS] 已清掉开屏/弹窗/信息流广告 " + removed + " 条，保留其他广告 " + kept.length + " 条");
     $done({ body: JSON.stringify(obj) });
     return;
   }
