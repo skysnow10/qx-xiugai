@@ -3,6 +3,7 @@
  * 命中接口：https://m.ctrip.com/restapi/soa2/13916/json/tripAds
  * 处理：删 templateType 含 SPLASH（开屏）/ POP_AD（弹窗）/ FEEDS_BANNER（信息流内横幅）/ BANNER_ADS（固定横幅位）/ IMAGE_COMMON（通用图片广告位）的广告
  * 注意：POP_AD 会命中签到领券、会员日这类正规活动弹窗；横幅与图片位会命中正规活动图，如遇首页留白需回退 IMAGE_COMMON
+ * 小程序（tripAds.json）为固定高度广告位：清空后会把空 seat 整体摘掉，避免前端露出默认占位图
  * 日志会打印保留项的「模板名x条数」，并逐条列出文案与跳转链接，便于识别哪几条是促销广告
  * 日志前缀：[CTRIP-ADS]
  */
@@ -54,6 +55,12 @@
     }
   }
 
+  // 小程序（tripAds.json）是固定高度广告位，清空后前端会露出默认占位图，需整个 seat 摘掉
+  var isMini = false;
+  if (typeof $request !== "undefined" && $request && $request.url) {
+    isMini = $request.url.indexOf("tripAds.json") >= 0;
+  }
+
   var raw = $response.body;
   var obj = null;
   try {
@@ -98,6 +105,16 @@
       var bag = { texts: [], link: "" };
       pickTexts(keptAds[n].creativeMaterial || {}, 0, bag);
       console.log("[CTRIP-ADS] 保留#" + (n + 1) + " " + kept[n] + " " + bag.texts.join(" | ") + (bag.link ? " -> " + bag.link : ""));
+    }
+    if (isMini) {
+      var aliveSeats = [];
+      for (var q = 0; q < seats.length; q++) {
+        if (seats[q].ads && seats[q].ads.length) {
+          aliveSeats.push(seats[q]);
+        }
+      }
+      obj.seats = aliveSeats;
+      console.log("[CTRIP-ADS] 小程序模式：空广告位已摘除，seats 剩 " + aliveSeats.length + " 组");
     }
     $done({ body: JSON.stringify(obj) });
     return;
