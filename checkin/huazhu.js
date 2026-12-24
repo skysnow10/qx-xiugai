@@ -73,6 +73,18 @@ function mask(value) {
   return "***" + value.slice(-4) + "（" + value.length + " 位）";
 }
 
+// 手机号脱敏：保留前 3 后 4，中间打 ****
+function maskPhone(value) {
+  var s = String(value === undefined || value === null ? "" : value).replace(/\s/g, "");
+  if (!s) {
+    return "无";
+  }
+  if (s.length <= 7) {
+    return "***（" + s.length + " 位）";
+  }
+  return s.slice(0, 3) + "****" + s.slice(-4);
+}
+
 // 备用：需要截断原文时用（当前响应体一律走 safeBodySummary，保留避免以后重写）
 function short(value, max) {
   max = max || 300;
@@ -243,11 +255,11 @@ function queryMember(auth) {
       var content = (r.json && r.json.content) || {};
       var basic = content.basicInfo || {};
       var level = content.standardLevelInfo || {};
-      log("会员：" + (basic.name || "-") + " ｜ 手机：" + (basic.mobile || "-"));
+      log("会员：" + (basic.name || "-") + " ｜ 手机：" + maskPhone(basic.mobile));
       return {
         ok: true,
         memberId: basic.memberId || "",
-        msg: "会员：" + (basic.name || basic.mobile || "-") +
+        msg: "会员：" + (basic.name || maskPhone(basic.mobile) || "-") +
           "，等级：" + (basic.memberLevelText || level.levelText || "-") +
           "，积分：" + (basic.point === undefined || basic.point === null ? "-" : basic.point) +
           "，30天到期：" + (basic.expireDay30Point === undefined ? 0 : basic.expireDay30Point) +
