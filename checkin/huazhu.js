@@ -73,6 +73,7 @@ function mask(value) {
   return "***" + value.slice(-4) + "（" + value.length + " 位）";
 }
 
+// 备用：需要截断原文时用（当前响应体一律走 safeBodySummary，保留避免以后重写）
 function short(value, max) {
   max = max || 300;
   if (value === undefined || value === null) {
@@ -80,6 +81,25 @@ function short(value, max) {
   }
   var text = typeof value === "string" ? value : JSON.stringify(value);
   return text.length > max ? text.substring(0, max) + "..." : text;
+}
+
+// 脱敏：响应体只报长度 / 字段名 / 业务码，绝不打印字段值。
+// 会员姓名与手机号不靠这里输出（由 queryMember 单独打），身份证号、会员卡号因此不会出现在日志与通知里
+function safeBodySummary(text) {
+  var s = String(text || "");
+  try {
+    var j = JSON.parse(s);
+    if (j && typeof j === "object") {
+      var parts = ["长度 " + s.length, "字段 " + Object.keys(j).slice(0, 8).join(",")];
+      var c = (j.code !== undefined ? j.code : (j.errorCode !== undefined ? j.errorCode : j.errcode));
+      if (c !== undefined) parts.push("code=" + c);
+      if (j.businessCode !== undefined) parts.push("businessCode=" + j.businessCode);
+      var inner = (j.content && typeof j.content === "object") ? j.content : ((j.data && typeof j.data === "object") ? j.data : null);
+      if (inner) parts.push("内层字段 " + Object.keys(inner).slice(0, 10).join(","));
+      return parts.join(" | ");
+    }
+  } catch (e) {}
+  return "长度 " + s.length + "（非JSON）";
 }
 
 function parseQueryToken(url, name) {
@@ -169,7 +189,7 @@ function fetchJson(method, url, headers, body) {
   return $task.fetch(opt).then(function (resp) {
     var text = resp && resp.body ? String(resp.body) : "";
     var st = resp ? (typeof resp.statusCode !== "undefined" ? resp.statusCode : resp.status) : "无状态";
-    log("← " + st + " " + short(text, 300));
+    log("← " + st + " " + safeBodySummary(text));
     var json = null;
     try {
       json = JSON.parse(text);
@@ -223,6 +243,7 @@ function queryMember(auth) {
       var content = (r.json && r.json.content) || {};
       var basic = content.basicInfo || {};
       var level = content.standardLevelInfo || {};
+      log("会员：" + (basic.name || "-") + " ｜ 手机：" + (basic.mobile || "-"));
       return {
         ok: true,
         memberId: basic.memberId || "",
@@ -235,7 +256,7 @@ function queryMember(auth) {
     }
     var expired = r.status === 401 || r.status === 403 ||
       (r.json && String(r.json.businessCode) !== "1000" && Number(r.json.code) !== 200);
-    return { ok: false, expired: expired, msg: "会员查询失败 HTTP " + r.status + " " + short(r.text, 150) };
+    return { ok: false, expired: expired, msg: "会员查询失败 HTTP " + r.status + " " + safeBodySummary(r.text) };
   });
 }
 
@@ -252,7 +273,7 @@ function querySignHeader(auth) {
 function doSign(auth) {
   return querySignHeader(auth).then(function (before) {
     if (!before.ok) {
-      return { result: "查询签到状态失败 HTTP " + before.status + " " + short(before.text, 150) };
+      return { result: "查询签到状态失败 HTTP " + before.status + " " + safeBodySummary(before.text) };
     }
     var info = before.info || {};
     if (info.signToday) {
@@ -291,7 +312,7 @@ function doSign(auth) {
           risk: true
         };
       }
-      return { result: "签到失败 HTTP " + r.status + " " + short(r.text, 150) };
+      return { result: "签到失败 HTTP " + r.status + " " + safeBodySummary(r.text) };
     });
   });
 }
