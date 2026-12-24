@@ -24,7 +24,7 @@ var MINI_APP_ID = "wxab7430e6e8b9a4ab";
 var OPEN_ID = "QL6ZOftGzbziPlZwfiXM";
 var SIGN_SECRET = "sArMTldQ9tqU19XIRDMWz7BO5WaeBnrezA";
 var API_BASE = "https://tm-web.pin-dao.cn";
-var DEBUG = true;
+var DEBUG = true; // 日志常开便于排查：内容已脱敏（token 只留尾4+长度、响应体只打字段名和业务码），不含凭据原文
 var UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/132.0.0.0 Safari/537.36 MicroMessenger/7.0.20.1781(0x6700143B) NetType/WIFI MiniProgramEnv/Windows WindowsWechat/WMPF";
 
 // ================= 入口分发 =================
@@ -53,7 +53,7 @@ function captureLogin() {
     if (token) {
       saveToken(token);
     } else {
-      log("响应里没有 token：" + short(json, 200));
+      log("响应里没有 token，keys=" + Object.keys(json).join(",") + " len=" + String(text).length);
     }
   } catch (e) {
     log("抓登录异常 " + e);
@@ -66,7 +66,7 @@ function captureHeader() {
   try {
     var h = $request.headers || {};
     var auth = pickHeader(h, "authorization");
-    log("业务请求命中 " + $request.url);
+    log("业务请求命中 " + String($request.url).split("?")[0]);
     if (auth && /^Bearer\s+\S+/i.test(auth) && !/bearer\s+null/i.test(auth)) {
       saveToken(String(auth).replace(/^Bearer\s+/i, "").trim());
     }
@@ -86,7 +86,7 @@ function saveToken(token) {
   }
   if (out.length > 5) out = out.slice(0, 5);
   write(TOKENS_KEY, JSON.stringify(out));
-  log("已存 token " + token.slice(0, 10) + "...（本地共 " + out.length + " 个）");
+  log("已存 token " + mask(token) + "（本地共 " + out.length + " 个）");
   var last = Number(read(NOTICE_KEY) || 0);
   if (Date.now() - last > 60 * 1000) {
     write(NOTICE_KEY, String(Date.now()));
@@ -150,7 +150,7 @@ function signOne(token, idx) {
   return callApi("/user/sign/records", { signDate: dateNow.monthFirst, startDate: dateNow.today }, token)
     .then(function (rec) {
       if (Number(rec.code) !== 0) {
-        var m = rec.message || rec.msg || short(rec, 120);
+        var m = rec.message || rec.msg || ("字段 " + Object.keys(rec).join(","));
         if (isAuthError(m)) {
           var e = new Error("登录态失效（" + m + "），请打开一次奈雪小程序重新存 token");
           throw e;
@@ -169,7 +169,7 @@ function signOne(token, idx) {
           log(tag + "签到成功，累计 " + (n === undefined ? "?" : n) + " 天");
           return tag + "✅ 签到成功，累计 " + (n === undefined ? "?" : n) + " 天";
         }
-        var msg = save.message || save.msg || short(save, 120);
+        var msg = save.message || save.msg || ("字段 " + Object.keys(save).join(","));
         if (/已签|签到过|重复/.test(String(msg))) return tag + "✅ 今日已签到（" + msg + "）";
         throw new Error("签到失败：" + msg);
       });
@@ -194,15 +194,15 @@ function callApi(path, extra, token) {
   return http(opt).then(function (resp) {
     var status = (resp && (resp.statusCode || resp.status)) || 0;
     var text = String((resp && (resp.body || resp.data)) || "");
-    log("→ POST " + path + " HTTP " + status + " | " + text.slice(0, 180));
+    log("→ POST " + path + " HTTP " + status + " | " + safeBodySummary(text));
     if (!text) throw new Error("空响应（HTTP " + status + "）");
     var json = null;
     try {
       json = JSON.parse(text);
     } catch (e) {
-      throw new Error("返回非 JSON（HTTP " + status + "）：" + text.slice(0, 120));
+      throw new Error("返回非 JSON（HTTP " + status + "，" + safeBodySummary(text) + "）");
     }
-    if (status >= 400) throw new Error("HTTP " + status + "：" + (json.message || text.slice(0, 120)));
+    if (status >= 400) throw new Error("HTTP " + status + "：" + (json.message || safeBodySummary(text)));
     return json;
   });
 }
@@ -417,10 +417,40 @@ function pickHeader(headers, name) {
   return "";
 }
 
+// 备用：需要截断原文时用（当前脱敏流程已不调用，保留避免以后重写）
 function short(v, n) {
   var t = typeof v === "string" ? v : JSON.stringify(v);
   if (!t) return "";
   return t.length > n ? t.slice(0, n) + "..." : t;
+}
+
+// 脱敏：只留尾 4 位 + 长度。奈雪是多账号（新 token 会挤到账号[1]、旧号编号后移），
+// 只打长度分不清是谁，尾 4 位既能对上人，又不足以复用
+function mask(v) {
+  var s = String(v === undefined || v === null ? "" : v);
+  if (!s) return "无";
+  if (s.length <= 4) return "***（" + s.length + " 位）";
+  return "***" + s.slice(-4) + "（" + s.length + " 位）";
+}
+
+// 脱敏：响应体只报长度 / 字段名 / 业务码，绝不打印字段值（可能含昵称、手机号、签到天数等）
+// data 层单独再报一次 key 名，方便判断接口结构是否改版
+function safeBodySummary(text) {
+  var s = String(text || "");
+  try {
+    var j = JSON.parse(s);
+    if (j && typeof j === "object") {
+      var parts = ["长度 " + s.length, "字段 " + Object.keys(j).slice(0, 8).join(",")];
+      var c = (j.code !== undefined ? j.code : (j.errorCode !== undefined ? j.errorCode : j.errcode));
+      if (c !== undefined) parts.push("code=" + c);
+      if (j.success !== undefined) parts.push("success=" + j.success);
+      var inner = (j.data && typeof j.data === "object") ? j.data : null;
+      if (inner) parts.push("data字段 " + Object.keys(inner).slice(0, 10).join(","));
+      else if (j.data !== undefined) parts.push("data=" + (typeof j.data));
+      return parts.join(" | ");
+    }
+  } catch (e) {}
+  return "长度 " + s.length + "（非JSON）";
 }
 
 function log(s) {
