@@ -16,16 +16,26 @@
  *
  * ===== 说明 =====
  * 原青龙脚本靠 wx_server 用 openid 换 code 登录，手机上访问不到那台机器，这里改成「抓 sId」路线。
- * 2026-12-22 真机抓包比对后的关键修正：真实签到请求的鉴权是 Cookie: userToken=<sId>，
- * 不是 sId 请求头；另需 Client-Platform: WX-MP、iPhone 微信小程序 UA、Referer 用 cdn.huazhu.com 根路径。
- * 少了这些会被风控判为「账号存在风险 9002」。
+ *
+ * 2026-12-22 真机抓包比对：真实签到请求的鉴权是 Cookie: userToken=<sId>，不是 sId 请求头；
+ *   另需 Client-Platform: WX-MP、iPhone 微信小程序 UA、Referer 用 cdn.huazhu.com 根路径。
+ *
+ * 2026-12-24 抓到真机 sign_in 本体，9002「账号存在风险」的真因定死：
+ *   真机请求是 GET /game/sign_in?date=<epoch秒>&deviceToken=v2:<255 字符密文>
+ *   缺 deviceToken 就被风控判成非真机 —— 与账号历史无关（换新号不带照样 9002，带上就成功）。
+ *   deviceToken 由 duhu.huazhu.com 的 TrustDevice 设备指纹 SDK（fp.js / profile.json）现场签发，
+ *   QX 里算不出来，只能「用户手动签一次 → QX 抓下来存住 → 脚本复用」，过期后再手动播种一次。
  */
 
 var PREFS_AUTH = "huazhu_auth_info";
+var PREFS_RISK = "huazhu_risk_until";
+var PREFS_NOTICE = "huazhu_notice_time";
 var DEBUG = true;
 
+var RISK_DAYS = 7;
+var NOTICE_GAP = 12 * 3600 * 1000;
+
 var MINI_APP_ID = "wx286efc12868f2559";
-var PACKAGE_VERSION = "580";
 var PERSONAL_BASE = "https://hweb-personalcenter.huazhu.com";
 var SIGN_BASE = "https://appgw.huazhu.com";
 
@@ -62,8 +72,66 @@ function mask(value) {
   return value.slice(0, 6) + "***" + value.slice(-6);
 }
 
+function short(value, max) {
+  max = max || 300;
+  if (value === undefined || value === null) {
+    return "";
+  }
+  var text = typeof value === "string" ? value : JSON.stringify(value);
+  return text.length > max ? text.substring(0, max) + "..." : text;
+}
+
+function parseQueryToken(url, name) {
+  var m = String(url || "").match(new RegExp("[?&]" + name + "=([^&]+)"));
+  if (!m) {
+    return "";
+  }
+  var v = m[1];
+  try {
+    v = decodeURIComponent(v);
+  } catch (e) {}
+  return v;
+}
+
+function parseCookieToken(cookie) {
+  var m = String(cookie || "").match(/userToken=([^;]+)/);
+  if (!m) {
+    return "";
+  }
+  var v = m[1].trim();
+  try {
+    v = decodeURIComponent(v);
+  } catch (e) {}
+  return v;
+}
+
+function readAuth() {
+  var raw = $prefs.valueForKey(PREFS_AUTH);
+  var auth = null;
+  if (raw) {
+    try {
+      auth = JSON.parse(raw);
+    } catch (e) {}
+  }
+  return auth || {};
+}
+
+/* 真机 Cookie 三件套：两个 tea 埋点 + userToken。抓到整串就存整串，只把 userToken 换成当前账号 */
+function buildCookie(auth) {
+  var c = String(auth.cookie || "");
+  var sId = String(auth.sId || "");
+  if (!c) {
+    return "userToken=" + sId;
+  }
+  if (/userToken=[^;]*/.test(c)) {
+    return c.replace(/userToken=[^;]*/g, "userToken=" + sId);
+  }
+  return c + "; userToken=" + sId;
+}
+
 /* 签到活动页（H5，cdn.huazhu.com）的真实头，照真机抄 */
-function gameHeaders(sId) {
+function gameHeaders(auth) {
+  auth = auth || {};
   return {
     "User-Agent": UA,
     "Accept": "application/json, text/plain, */*",
@@ -74,13 +142,12 @@ function gameHeaders(sId) {
     "Sec-Fetch-Dest": "empty",
     "Sec-Fetch-Mode": "cors",
     "Sec-Fetch-Site": "same-site",
-    "sId": sId || "",
-    "Cookie": "userToken=" + (sId || "")
+    "Cookie": buildCookie(auth)
   };
 }
 
-function postHeaders(sId) {
-  var h = gameHeaders(sId);
+function postHeaders(auth) {
+  var h = gameHeaders(auth);
   h["Content-Type"] = "application/json;charset=UTF-8";
   return h;
 }
@@ -90,15 +157,6 @@ function ok(data) {
     return false;
   }
   return String(data.businessCode) === "1000" || Number(data.code) === 200;
-}
-
-function short(value, max) {
-  max = max || 300;
-  if (value === undefined || value === null) {
-    return "";
-  }
-  var text = typeof value === "string" ? value : JSON.stringify(value);
-  return text.length > max ? text.substring(0, max) + "..." : text;
 }
 
 function fetchJson(method, url, headers, body) {
@@ -122,9 +180,44 @@ function fetchJson(method, url, headers, body) {
   });
 }
 
+/* ==================== 风控冷静期 ==================== */
+function riskUntil() {
+  var v = $prefs.valueForKey(PREFS_RISK);
+  var t = Number(v || 0);
+  return isNaN(t) ? 0 : t;
+}
+
+function riskBlocked() {
+  return riskUntil() > Date.now();
+}
+
+function setRisk() {
+  var until = Date.now() + RISK_DAYS * 24 * 3600 * 1000;
+  $prefs.setValueForKey(String(until), PREFS_RISK);
+  return until;
+}
+
+function fmtTime(ms) {
+  var d = new Date(ms);
+  var p = function (n) {
+    return n < 10 ? "0" + n : "" + n;
+  };
+  return (d.getMonth() + 1) + "-" + p(d.getDate()) + " " + p(d.getHours()) + ":" + p(d.getMinutes());
+}
+
+function noticeOnce(title, body) {
+  var last = Number($prefs.valueForKey(PREFS_NOTICE) || 0);
+  if (last && Date.now() - last < NOTICE_GAP) {
+    log("通知已发过，忽略：" + title);
+    return;
+  }
+  $prefs.setValueForKey(String(Date.now()), PREFS_NOTICE);
+  $notify("华住会签到", title, body);
+}
+
 /* ==================== 业务 ==================== */
-function queryMember(sId) {
-  return fetchJson("POST", PERSONAL_BASE + "/personalCenter/rightAndInterest/getBriefInfo", postHeaders(sId), {}).then(function (r) {
+function queryMember(auth) {
+  return fetchJson("POST", PERSONAL_BASE + "/personalCenter/rightAndInterest/getBriefInfo", postHeaders(auth), {}).then(function (r) {
     if (r.status === 200 && ok(r.json)) {
       var content = (r.json && r.json.content) || {};
       var basic = content.basicInfo || {};
@@ -145,8 +238,8 @@ function queryMember(sId) {
   });
 }
 
-function querySignHeader(sId) {
-  return fetchJson("GET", SIGN_BASE + "/game/sign_header", gameHeaders(sId)).then(function (r) {
+function querySignHeader(auth) {
+  return fetchJson("GET", SIGN_BASE + "/game/sign_header", gameHeaders(auth)).then(function (r) {
     if (r.status === 200 && ok(r.json)) {
       var info = (r.json && r.json.content) || {};
       return { ok: true, info: info };
@@ -155,8 +248,8 @@ function querySignHeader(sId) {
   });
 }
 
-function doSign(sId) {
-  return querySignHeader(sId).then(function (before) {
+function doSign(auth) {
+  return querySignHeader(auth).then(function (before) {
     if (!before.ok) {
       return { result: "查询签到状态失败 HTTP " + before.status + " " + short(before.text, 150) };
     }
@@ -166,8 +259,18 @@ function doSign(sId) {
         result: "今日已签到（年签 " + (info.yearSignInCount === undefined ? "-" : info.yearSignInCount) + " 次）"
       };
     }
-    var date = Math.floor(Date.now() / 1000);
-    return fetchJson("GET", SIGN_BASE + "/game/sign_in?date=" + date, gameHeaders(sId)).then(function (r) {
+    if (!auth.deviceToken) {
+      return { result: "缺设备指纹 deviceToken，未发签到（请手动点一次）", needSeed: true };
+    }
+    if (riskBlocked()) {
+      return { result: "风控冷静期中，跳过签到（" + fmtTime(riskUntil()) + " 后再试）" };
+    }
+    /* 真机进页面会先拉 sign_alert，再点签到 */
+    return fetchJson("GET", SIGN_BASE + "/game/sign_alert", gameHeaders(auth)).then(function () {
+      var date = Math.floor(Date.now() / 1000);
+      var url = SIGN_BASE + "/game/sign_in?date=" + date + "&deviceToken=" + encodeURIComponent(auth.deviceToken);
+      return fetchJson("GET", url, gameHeaders(auth));
+    }).then(function (r) {
       var d = r.json;
       if (r.status === 200 && ok(d)) {
         var c = (d && d.content) || {};
@@ -181,7 +284,11 @@ function doSign(sId) {
         return { result: "今日已签到（接口提示 5010）" };
       }
       if (d && String(d.code) === "9002") {
-        return { result: "被风控拦了（9002 账号存在风险），明天再试一次，别连续刷" };
+        var until = setRisk();
+        return {
+          result: "被风控拦了（9002），已进入 " + RISK_DAYS + " 天冷静期到 " + fmtTime(until) + "，期间不再请求签到",
+          risk: true
+        };
       }
       return { result: "签到失败 HTTP " + r.status + " " + short(r.text, 150) };
     });
@@ -195,22 +302,21 @@ function finish(title, body) {
 }
 
 function runTask() {
-  var raw = $prefs.valueForKey(PREFS_AUTH);
-  var auth = null;
-  if (raw) {
-    try {
-      auth = JSON.parse(raw);
-    } catch (e) {}
-  }
+  var auth = readAuth();
   if (!auth || !auth.sId) {
     finish("没有凭证", "先打开华住会小程序进签到页，让 QX 抓一次 sId");
     return;
   }
-  log("使用凭证 sId=" + mask(auth.sId));
+  log("使用凭证 sId=" + mask(auth.sId) + " deviceToken=" + (auth.deviceToken ? mask(auth.deviceToken) : "无"));
 
-  doSign(auth.sId).then(function (out) {
+  doSign(auth).then(function (out) {
     log("签到结果：" + out.result);
-    return queryMember(auth.sId).then(function (m) {
+    if (out.needSeed) {
+      noticeOnce("缺设备指纹", "手动打开华住会小程序点一次签到，QX 会顺手抓 deviceToken，之后脚本就能自动签");
+      $done();
+      return;
+    }
+    return queryMember(auth).then(function (m) {
       if (!m.ok && m.expired) {
         $prefs.removeValueForKey(PREFS_AUTH);
         finish("sId 已失效", out.result + "；重开一次华住会小程序签到页重抓即可");
@@ -222,50 +328,44 @@ function runTask() {
 }
 
 /* ==================== 抓包模式 ==================== */
-function parseCookieToken(cookie) {
-  var m = String(cookie || "").match(/userToken=([^;]+)/);
-  if (!m) {
-    return "";
-  }
-  var v = m[1].trim();
-  try {
-    v = decodeURIComponent(v);
-  } catch (e) {}
-  return v;
-}
-
 function capture() {
   var headers = $request.headers || {};
   var url = $request.url || "";
+  var cookie = getHeader(headers, "cookie");
+
   var sId = getHeader(headers, "sId");
   if (!sId) {
-    sId = getHeader(headers, "sid");
+    sId = parseCookieToken(cookie);
   }
-  if (!sId) {
-    sId = parseCookieToken(getHeader(headers, "cookie"));
-  }
-  if (!sId) {
-    log("这次请求没带 sId，跳过：" + url.replace(/\?.*/, ""));
+  /* 2026-12-24：真机的设备指纹只在 sign_in 的 query 里出现，必须靠手动点一次签到播种 */
+  var deviceToken = parseQueryToken(url, "deviceToken");
+
+  var prev = readAuth();
+  if (!sId && !deviceToken) {
+    log("这次请求没带 sId / deviceToken，跳过：" + url.replace(/\?.*/, ""));
     $done({});
     return;
   }
-  var old = "";
-  var prev = $prefs.valueForKey(PREFS_AUTH);
-  if (prev) {
-    try {
-      old = JSON.parse(prev).sId || "";
-    } catch (e) {}
-  }
+
   var info = {
-    sId: sId,
-    referer: getHeader(headers, "referer"),
-    clientPlatform: getHeader(headers, "client-platform"),
+    sId: sId || prev.sId || "",
+    deviceToken: deviceToken || prev.deviceToken || "",
+    cookie: cookie || prev.cookie || "",
+    referer: getHeader(headers, "referer") || prev.referer || "",
+    clientPlatform: getHeader(headers, "client-platform") || prev.clientPlatform || "",
     updateTime: Date.now()
   };
   $prefs.setValueForKey(JSON.stringify(info), PREFS_AUTH);
-  log("凭证已保存 sId=" + mask(sId));
-  if (sId !== old) {
-    $notify("华住会", "✅ 凭证已保存", "定时任务可以自动签到了");
+
+  var sIdChanged = info.sId && info.sId !== prev.sId;
+  var tokenChanged = info.deviceToken && info.deviceToken !== prev.deviceToken;
+  log("凭证已保存 sId=" + mask(info.sId) + " deviceToken=" + (info.deviceToken ? mask(info.deviceToken) : "无"));
+  if (sIdChanged && tokenChanged) {
+    $notify("华住会", "✅ 凭证 + 设备指纹已保存", "定时任务可以自动签到了");
+  } else if (tokenChanged) {
+    $notify("华住会", "✅ 设备指纹已保存", "deviceToken 已更新，脚本可以自动签到了");
+  } else if (sIdChanged) {
+    $notify("华住会", "✅ 凭证已保存", "换了账号？手动点一次签到补上 deviceToken");
   }
   $done({});
 }
