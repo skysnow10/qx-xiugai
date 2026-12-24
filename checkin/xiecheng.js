@@ -60,10 +60,10 @@ function mask(value) {
   if (!value) {
     return "";
   }
-  if (value.length <= 12) {
-    return value.slice(0, 3) + "***";
+  if (value.length <= 8) {
+    return "***（" + value.length + " 位）";
   }
-  return value.slice(0, 6) + "***" + value.slice(-6);
+  return "***" + value.slice(-4) + "（" + value.length + " 位）";
 }
 
 function short(v, max) {
@@ -73,6 +73,34 @@ function short(v, max) {
   }
   var t = typeof v === "string" ? v : JSON.stringify(v);
   return t.length > max ? t.substring(0, max) + "..." : t;
+}
+
+// 脱敏：响应体只报长度 / 字段名 / 业务码，绝不打印字段值
+// 携程是两层结构（外层 ResponseStatus + responseJson 字符串化 JSON），两层都只打字段名
+function safeBodySummary(text) {
+  var s = String(text || "");
+  try {
+    var j = JSON.parse(s);
+    if (j && typeof j === "object") {
+      var parts = ["长度 " + s.length, "字段 " + Object.keys(j).slice(0, 8).join(",")];
+      var rs = j.ResponseStatus || j.responseStatus || {};
+      var ack = rs.Ack || rs.ack || "";
+      if (ack) parts.push("Ack=" + ack);
+      var c = (j.code !== undefined ? j.code : (j.errorCode !== undefined ? j.errorCode : j.errcode));
+      if (c !== undefined) parts.push("code=" + c);
+      var m = j.message || j.Message || "";
+      if (m) parts.push("message=" + String(m).slice(0, 60));
+      var inner = j.responseJson;
+      if (typeof inner === "string") {
+        try { inner = JSON.parse(inner); } catch (e) { inner = null; }
+      }
+      if (inner && typeof inner === "object") {
+        parts.push("内层字段 " + Object.keys(inner).slice(0, 10).join(","));
+      }
+      return parts.join(" | ");
+    }
+  } catch (e) {}
+  return "长度 " + s.length + "（非JSON）";
 }
 
 function parseJsonMaybe(text) {
@@ -195,7 +223,7 @@ function queryStatus(auth) {
   var url = API_BASE + EP_STATUS;
   log("→ POST " + EP_STATUS);
   return post(url, "{}", defaultHeaders(auth, true)).then(function (r) {
-    log("← " + r.status + " " + short(r.text, 260));
+    log("← " + r.status + " " + safeBodySummary(r.text));
     if (r.status !== 200 || !okAck(r.json)) {
       return { ok: false, status: r.status, text: r.text };
     }
@@ -229,9 +257,9 @@ function judgeSign(r) {
     return { kind: "signed", msg: message || "今日已签到" };
   }
   if (r.status === 403 || r.status === 401 || /token|登录|未授权|失效|过期|未登录|鉴权/i.test(r.text)) {
-    return { kind: "auth", msg: "HTTP " + r.status + " " + (message || short(r.text, 160)) };
+    return { kind: "auth", msg: "HTTP " + r.status + " " + (message || safeBodySummary(r.text)) };
   }
-  return { kind: "fail", msg: "HTTP " + r.status + " " + (message || short(r.text, 200)) };
+  return { kind: "fail", msg: "HTTP " + r.status + " " + (message || safeBodySummary(r.text)) };
 }
 
 /* 用真机模板重放（模板里带 n-payload-source / cSign 等运行态签名） */
@@ -242,7 +270,7 @@ function signByTemplate(auth) {
   var bodyText = tpl.body || JSON.stringify({ openId: auth.openId || "" });
   log("→ POST " + EP_SIGN + "（真机模板重放）");
   return post(API_BASE + EP_SIGN, bodyText, headers).then(function (r) {
-    log("← " + r.status + " " + short(r.text, 300));
+    log("← " + r.status + " " + safeBodySummary(r.text));
     return judgeSign(r);
   });
 }
@@ -251,7 +279,7 @@ function signByTemplate(auth) {
 function signByCookie(auth) {
   log("→ POST " + EP_SIGN + "（Cookie 直连）");
   return post(API_BASE + EP_SIGN, JSON.stringify({ openId: auth.openId || "" }), defaultHeaders(auth, true)).then(function (r) {
-    log("← " + r.status + " " + short(r.text, 300));
+    log("← " + r.status + " " + safeBodySummary(r.text));
     return judgeSign(r);
   });
 }
