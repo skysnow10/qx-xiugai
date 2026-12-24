@@ -1,7 +1,7 @@
 /*
 @Name：一汽丰田丰享汇
 @Author：skysnow10
-@Desc：抓凭证 + 每日签到 二合一（ES5，补 sessionKey）
+@Desc：抓凭证 + 每日签到 二合一（ES5，补 sessionKey｜日志脱敏版）
 [rewrite_local]
 ^https:\/\/fxh\.ftms\.com\.cn\/fxh-bff\/app\/membership\/(pointsSum|signIn|signInList) url script-request-header https://raw.githubusercontent.com/skysnow10/qx-xiugai/main/checkin/fengxianghui.js
 [task_local]
@@ -13,7 +13,7 @@ hostname = fxh.ftms.com.cn
 var HOST = "https://fxh.ftms.com.cn";
 var AUTH_KEY = "fxh_auth_info";
 var NOTICE_KEY = "fxh_notice_ts";
-var DEBUG = true;
+var DEBUG = true; // 日志常开便于排查：内容已脱敏（token 只打长度、响应体只打字段名和业务码），不含凭据原文
 // 参考临渊版脚本：服务端校验的这个域名客户端是安卓微信小程序
 var DEFAULT_UA = "Mozilla/5.0 (Linux; Android 12; M2012K11AC Build/SKQ1.220303.001; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/134.0.6998.136 Mobile Safari/537.36 XWEB/1340129 MMWEBSDK/20240301 MMWEBID/9871 MicroMessenger/8.0.48.2580(0x28003036) WeChat/arm64 Weixin NetType/WIFI Language/zh_CN ABI/arm64 MiniProgramEnv/android";
 
@@ -28,8 +28,8 @@ function capture() {
   try {
     var h = $request.headers || {};
     var auth = pickHeader(h, "authorization");
-    log("抓包命中 " + $request.url);
-    log("auth=" + (auth ? String(auth).slice(0, 18) + "..." : "无"));
+    log("抓包命中 " + String($request.url).split("?")[0]);
+    log("auth=" + (auth ? "已获取（长度 " + String(auth).length + "）" : "无"));
     if (auth) {
       write(AUTH_KEY, JSON.stringify({
         authorization: auth,
@@ -98,17 +98,10 @@ function runTask() {
   function finish() { $done(); }
 }
 
-// 签到：先 JSON，失败再试 form，两种格式都试（临渊版用的是 form + customerid）
+// 签到：服务端接受空 JSON body（已实测通过），失败直接报错，不再盲目改 form 重试
+// 原 form 回退分支 body 为空、没带 customerid，注定失败还会多打一次签到请求，已移除
 function signIn(headers) {
-  return request("/fxh-bff/app/membership/signIn", "POST", {}, headers)
-    .catch(function (e) {
-      log("JSON 方式签到失败，改用 form 重试：" + (e && (e.message || e)));
-      var h2 = {};
-      var k;
-      for (k in headers) h2[k] = headers[k];
-      h2["Content-Type"] = "application/x-www-form-urlencoded";
-      return requestRaw("/fxh-bff/app/membership/signIn", "POST", "", h2);
-    });
+  return request("/fxh-bff/app/membership/signIn", "POST", {}, headers);
 }
 
 // ================= 三、基础能力 =================
@@ -159,6 +152,7 @@ function request(path, method, body, headers) {
   return send(opt, path, method);
 }
 
+// 备用：需要发 form-urlencoded 时用（当前未调用，保留避免以后重写）
 function requestRaw(path, method, body, headers) {
   var opt = { url: HOST + path, method: method, headers: headers, timeout: 15000 };
   if (method !== "GET" && method !== "HEAD") opt.body = body || "";
@@ -169,10 +163,10 @@ function send(opt, path, method) {
   return http(opt).then(function (resp) {
     var status = (resp && (resp.statusCode || resp.status)) || 0;
     var text = String((resp && resp.body) || "");
-    log("→ " + method + " " + path + " HTTP " + status + " | " + text.slice(0, 200));
+    log("→ " + method + " " + path + " HTTP " + status + " | " + safeBodySummary(text));
 
     if (status >= 400) {
-      var httpErr = new Error("HTTP " + status + "：" + text.slice(0, 160));
+      var httpErr = new Error("HTTP " + status + "（" + safeBodySummary(text) + "）");
       httpErr.code = status;
       throw httpErr;
     }
@@ -181,12 +175,13 @@ function send(opt, path, method) {
     try {
       json = JSON.parse(text);
     } catch (e) {
-      throw new Error("返回非JSON（HTTP " + status + "）：" + text.slice(0, 120));
+      throw new Error("返回非JSON（HTTP " + status + "，" + safeBodySummary(text) + "）");
     }
 
     var code = firstValue(json, ["code", "status", "errcode", "errorCode", "retCode"]);
     if (code !== undefined && !isOkCode(code)) {
-      var err = new Error("业务码 " + code + "：" + (pickMessage(json) || text.slice(0, 120)));
+      var bizMsg = String(pickMessage(json) || "").slice(0, 60);
+      var err = new Error("业务码 " + code + "：" + (bizMsg || safeBodySummary(text)));
       err.code = Number(code);
       throw err;
     }
@@ -233,6 +228,27 @@ function isAlreadySigned(res) {
 function isOkCode(code) {
   var c = String(code);
   return c === "0" || c === "200" || c === "0000" || c === "success" || c === "true";
+}
+
+
+// 脱敏：响应体只报长度 / 字段名 / 业务码，绝不打印字段值（可能含昵称、积分、手机号、会员号）
+// data 层单独再报一次 key 名，方便判断接口结构是否改版
+function safeBodySummary(text) {
+  var s = String(text || "");
+  try {
+    var j = JSON.parse(s);
+    if (j && typeof j === "object") {
+      var parts = ["长度 " + s.length, "字段 " + Object.keys(j).slice(0, 8).join(",")];
+      var c = (j.code !== undefined ? j.code : (j.errorCode !== undefined ? j.errorCode : j.errcode));
+      if (c !== undefined) parts.push("code=" + c);
+      if (j.success !== undefined) parts.push("success=" + j.success);
+      var inner = (j.data && typeof j.data === "object") ? j.data : null;
+      if (inner) parts.push("data字段 " + Object.keys(inner).slice(0, 10).join(","));
+      else if (j.data !== undefined) parts.push("data=" + (typeof j.data));
+      return parts.join(" | ");
+    }
+  } catch (e) {}
+  return "长度 " + s.length + "（非JSON）";
 }
 
 function pickMessage(res) {
