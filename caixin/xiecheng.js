@@ -1,8 +1,8 @@
 /*
  * 携程旅行 App 开屏 + 弹窗 + 横幅去广告（QuantumultX 重写脚本）
  * 命中接口：https://m.ctrip.com/restapi/soa2/13916/json/tripAds
- * 处理：删 templateType 含 SPLASH（开屏）/ POP_AD（弹窗）/ FEEDS_BANNER（信息流内横幅）/ BANNER_ADS（固定横幅位）的广告
- * 注意：POP_AD 会命中签到领券、会员日这类正规活动弹窗；FEEDS_BANNER / BANNER_ADS 会命中正规活动横幅图
+ * 处理：删 templateType 含 SPLASH（开屏）/ POP_AD（弹窗）/ FEEDS_BANNER（信息流内横幅）/ BANNER_ADS（固定横幅位）/ IMAGE_COMMON（通用图片广告位）的广告
+ * 注意：POP_AD 会命中签到领券、会员日这类正规活动弹窗；横幅与图片位会命中正规活动图，如遇首页留白需回退 IMAGE_COMMON
  * 日志会打印保留项的「模板名x条数」，并逐条列出文案与跳转链接，便于识别哪几条是促销广告
  * 日志前缀：[CTRIP-ADS]
  */
@@ -67,6 +67,7 @@
   var removed = 0;
   var kept = [];
   var keptAds = [];
+  var removedTpl = [];
   var seats = obj.seats;
   if (seats && seats.length) {
     for (var i = 0; i < seats.length; i++) {
@@ -78,8 +79,9 @@
       for (var j = 0; j < ads.length; j++) {
         var cm = ads[j].creativeMaterial || {};
         var tpl = cm.templateType || "";
-        if (tpl.indexOf("SPLASH") >= 0 || tpl.indexOf("POP_AD") >= 0 || tpl.indexOf("FEEDS_BANNER") >= 0 || tpl.indexOf("BANNER_ADS") >= 0) {
+        if (tpl.indexOf("SPLASH") >= 0 || tpl.indexOf("POP_AD") >= 0 || tpl.indexOf("FEEDS_BANNER") >= 0 || tpl.indexOf("BANNER_ADS") >= 0 || tpl.indexOf("IMAGE_COMMON") >= 0) {
           removed = removed + 1;
+          removedTpl.push(tpl);
         } else {
           keep.push(ads[j]);
           kept.push(tpl);
@@ -91,7 +93,7 @@
   }
 
   if (removed > 0) {
-    console.log("[CTRIP-ADS] 已清掉 " + removed + " 条，保留 " + kept.length + " 条（" + statOf(kept) + "）");
+    console.log("[CTRIP-ADS] 已清掉 " + removed + " 条（" + statOf(removedTpl) + "），保留 " + kept.length + " 条（" + statOf(kept) + "）");
     for (var n = 0; n < keptAds.length; n++) {
       var bag = { texts: [], link: "" };
       pickTexts(keptAds[n].creativeMaterial || {}, 0, bag);
