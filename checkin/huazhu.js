@@ -61,15 +61,16 @@ function getHeader(headers, name) {
   return "";
 }
 
+// 脱敏：只留尾 4 位 + 长度，不露前缀（前缀可能带格式标记或 JWT 头）
 function mask(value) {
-  value = String(value || "");
+  value = String(value === undefined || value === null ? "" : value);
   if (!value) {
-    return "";
+    return "无";
   }
-  if (value.length <= 12) {
-    return value.slice(0, 3) + "***";
+  if (value.length <= 8) {
+    return "***（" + value.length + " 位）";
   }
-  return value.slice(0, 6) + "***" + value.slice(-6);
+  return "***" + value.slice(-4) + "（" + value.length + " 位）";
 }
 
 function short(value, max) {
