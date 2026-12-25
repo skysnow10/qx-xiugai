@@ -1,7 +1,7 @@
 /**
  * 小象超市 · 营销位清理
  *
- * 一个脚本按 URL 分发，共 10 个入口：
+ * 一个脚本按 URL 分发，共 13 个入口：
  *   1) GET  /api/c/privatedomain/entrance/getBottomFloat   首页底部企微引流浮层
  *   2) GET  /api/c/popup/v2                                开屏 / 营销弹窗
  *   3) GET  /api/c/spu/searchtipV2                         首页搜索框热词
@@ -12,6 +12,9 @@
  *   8) GET  /api/c/mallmember/member/v1/myselfMemberGuideBar  会员引导条
  *   9) GET  /api/c/homepage/{poiId}/home/v3                首页 中部横幅 / 频道模块
  *  10) GET  /api/c/malluser/cart/promotion/recommendItem   购物车 换购推荐（默认关）
+ *  11) GET  /api/c/search/hotwords                         搜索页 热词榜
+ *  12) GET  /api/c/jigsaw/code/category-banner-500/poi/{id}  分类页 顶部 banner
+ *  13) GET  /api/c/jigsaw/code/category-list-search-default-words/poi/{id}  分类页 搜索默认词
  *
  * MODE 只对第 5 项生效：
  *   "all" —— 清空 data.contents 和 data.categoryList，整块消失（当前）
@@ -32,7 +35,10 @@ var EN = {
   pcOp: true,       // 个人中心运营位
   memberBar: true,  // 会员引导条
   home: true,       // 首页中部横幅 + 频道模块
-  cart: false       // 购物车换购（默认关，怕影响下单）
+  cart: false,      // 购物车换购（默认关，怕影响下单）
+  hotwords: true,   // 搜索页热词榜（含普通品类词，全清）
+  catBanner: true,  // 分类页顶部 banner
+  catWords: true    // 分类页搜索框营销默认词
 };
 
 function log() {
@@ -258,6 +264,48 @@ function doCart() {
   return emit("购物车换购", p, "清 " + n + " 件");
 }
 
+/* 11 搜索页热词榜 */
+function doHotwords() {
+  var p = parse();
+  if (!p) return;
+  var d = p.obj && p.obj.data;
+  if (!d || !d.hotWords || !d.hotWords.length) {
+    log("搜索热词榜：无内容，放行");
+    return $done({});
+  }
+  var n = d.hotWords.length;
+  d.hotWords = [];
+  return emit("搜索热词榜", p, "清 " + n + " 条");
+}
+
+/* 12 分类页顶部 banner */
+function doCatBanner() {
+  var p = parse();
+  if (!p) return;
+  var d = p.obj && p.obj.data;
+  if (!d || !d.resourceList || !d.resourceList.length) {
+    log("分类页 banner：无内容，放行");
+    return $done({});
+  }
+  var n = d.resourceList.length;
+  d.resourceList = [];
+  return emit("分类页 banner", p, "清 " + n + " 条");
+}
+
+/* 13 分类页搜索框营销默认词 */
+function doCatWords() {
+  var p = parse();
+  if (!p) return;
+  var d = p.obj && p.obj.data;
+  if (!d || !d.resourceList || !d.resourceList.length) {
+    log("分类页默认词：无内容，放行");
+    return $done({});
+  }
+  var n = d.resourceList.length;
+  d.resourceList = [];
+  return emit("分类页默认词", p, "清 " + n + " 条");
+}
+
 function run() {
   var url = ($request && $request.url) || "";
 
@@ -300,6 +348,18 @@ function run() {
   if (/cart\/promotion\/recommendItem/.test(url)) {
     if (!EN.cart) return $done({});
     return doCart();
+  }
+  if (/\/api\/c\/search\/hotwords/.test(url)) {
+    if (!EN.hotwords) return $done({});
+    return doHotwords();
+  }
+  if (/jigsaw\/code\/category-banner-500/.test(url)) {
+    if (!EN.catBanner) return $done({});
+    return doCatBanner();
+  }
+  if (/jigsaw\/code\/category-list-search-default-words/.test(url)) {
+    if (!EN.catWords) return $done({});
+    return doCatWords();
   }
 
   log("未覆盖：" + url.replace(/^https?:\/\/[^\/]+/, "").split("?")[0] + "，放行");
