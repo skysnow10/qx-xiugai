@@ -69,8 +69,13 @@ function runTask() {
   log("回放 header keys=" + Object.keys(headers).join(","));
 
   var before = null;
+  var member = null;
 
-  getPoints(headers)
+  queryMember(headers)
+    .then(function (m) {
+      member = m;
+      return getPoints(headers);
+    })
     .then(function (p) {
       before = p;
       log("签到前积分 " + p);
@@ -84,7 +89,11 @@ function runTask() {
           var detail = [already ? "今日已签到（重复执行）" : "签到成功"];
           if (after !== null && after !== undefined) detail.push("当前积分 " + after);
           if (before !== null && after !== null && after > before) detail.push("本次 +" + (after - before));
-          notify("丰享汇签到", already ? "✅ 已完成" : "🎉 签到成功", detail.join(" ｜ "));
+          if (after !== null && after !== undefined) {
+            log("签到后积分 " + after + (before !== null && after > before ? "（本次 +" + (after - before) + "）" : ""));
+          }
+          var head = (member && member.label) ? "账号 " + member.label + " ｜ " : "";
+          notify("丰享汇签到", already ? "✅ 已完成" : "🎉 签到成功", head + detail.join(" ｜ "));
         });
     })
     .catch(function (e) {
@@ -199,6 +208,31 @@ function http(opt) {
       resolve({ statusCode: (resp && (resp.status || resp.statusCode)) || 0, body: body });
     });
   });
+}
+
+function maskPhone(m) {
+  var s = String(m || "").trim();
+  if (/^1\d{10}$/.test(s)) return s.substring(0, 3) + "****" + s.substring(7);
+  return s;
+}
+
+// 会员资料：/fxh-bff/app/auth/getUserInfo 返回 name / nickName / mobile
+function queryMember(headers) {
+  return request("/fxh-bff/app/auth/getUserInfo", "GET", null, headers)
+    .then(function (res) {
+      var d = (res && res.data) || {};
+      var name = String(d.name || "");
+      var nick = String(d.nickName || "");
+      var mobile = maskPhone(d.mobile);
+      var label = name || nick || mobile || "未知";
+      if (name && nick && nick !== name) label = name + "（" + nick + "）";
+      log("会员：" + label + " ｜ 手机：" + (mobile || "-"));
+      return { label: label, mobile: mobile };
+    })
+    .catch(function (e) {
+      log("查会员失败 " + (e && (e.message || e)));
+      return null;
+    });
 }
 
 function getPoints(headers) {
