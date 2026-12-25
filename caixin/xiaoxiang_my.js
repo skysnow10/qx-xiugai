@@ -1,7 +1,7 @@
 /**
  * 小象超市 · 营销位清理
  *
- * 一个脚本按 URL 分发，共 13 个入口：
+ * 一个脚本按 URL 分发，共 14 个入口：
  *   1) GET  /api/c/privatedomain/entrance/getBottomFloat   首页底部企微引流浮层
  *   2) GET  /api/c/popup/v2                                开屏 / 营销弹窗
  *   3) GET  /api/c/spu/searchtipV2                         首页搜索框热词
@@ -15,6 +15,7 @@
  *  11) GET  /api/c/search/hotwords                         搜索页 热词榜
  *  12) GET  /api/c/jigsaw/code/category-banner-500/poi/{id}  分类页 顶部 banner
  *  13) GET  /api/c/jigsaw/code/category-list-search-default-words/poi/{id}  分类页 搜索默认词
+ *  14) GET  /api/c/poi/{poiId}/direct/sku/list/v4          搜索页 小象热搜 / 限时尝鲜商品 / 小象热卖榜
  *
  * MODE 只对第 5 项生效：
  *   "all" —— 清空 data.contents 和 data.categoryList，整块消失（当前）
@@ -38,7 +39,8 @@ var EN = {
   cart: false,      // 购物车换购（默认关，怕影响下单）
   hotwords: true,   // 搜索页热词榜（含普通品类词，全清）
   catBanner: true,  // 分类页顶部 banner
-  catWords: true    // 分类页搜索框营销默认词
+  catWords: true,   // 分类页搜索框营销默认词
+  direct: true      // 搜索页 小象热搜 + 限时尝鲜商品 + 小象热卖榜
 };
 
 function log() {
@@ -306,6 +308,26 @@ function doCatWords() {
   return emit("分类页默认词", p, "清 " + n + " 条");
 }
 
+/* 14 搜索页「小象热搜」+「限时尝鲜」商品 +「小象热卖榜」 */
+function doDirect() {
+  var p = parse();
+  if (!p) return;
+  var d = p.obj && p.obj.data;
+  if (!d || !d.allBoardList || !d.allBoardList.length) {
+    log("搜索页榜单区：无内容，放行");
+    return $done({});
+  }
+  var n = d.allBoardList.length;
+  var names = [];
+  var i;
+  for (i = 0; i < n; i++) {
+    var t = d.allBoardList[i] && d.allBoardList[i].type;
+    if (t) names.push(t);
+  }
+  d.allBoardList = [];
+  return emit("搜索页榜单区", p, "清 " + n + " 块（" + names.join(" + ") + "）");
+}
+
 function run() {
   var url = ($request && $request.url) || "";
 
@@ -360,6 +382,10 @@ function run() {
   if (/jigsaw\/code\/category-list-search-default-words/.test(url)) {
     if (!EN.catWords) return $done({});
     return doCatWords();
+  }
+  if (/\/api\/c\/poi\/\d+\/direct\/sku\/list\/v4/.test(url)) {
+    if (!EN.direct) return $done({});
+    return doDirect();
   }
 
   log("未覆盖：" + url.replace(/^https?:\/\/[^\/]+/, "").split("?")[0] + "，放行");
