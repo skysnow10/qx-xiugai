@@ -1,0 +1,112 @@
+// ==UserScript==
+// @ScriptName        两步路净化（墨鱼版 + 本地加固）
+// @Author            @ddgksf2013 原版，本地维护
+// @UpdateTime        2026-12-25
+// @Version           V1.0.4-local
+// @Source            https://ddgksf2013.top/rewrite/TwoStepsAds.conf
+// @Suitable          两步路户外助手 iOS 9.2.4
+// ==/UserScript==
+
+hostname = helper.2bulu.com, shop45920354.youzan.com, shop45920354.m.youzan.com
+
+# ===== 自家接口 · 开屏 / 广告位 / 推广位 =====
+# > 原生开屏广告（9.2.4 实测已 404 废弃，保留兜底；已加版本前缀与结构守卫，infos 挪到 data 下也能清）
+^https?:\/\/helper\.2bulu\.com\/(?:v\d+(?:\.\d+)*\/)?getSplash url jsonjq-response-body 'if ((.infos? | type) // "") == "array" then .infos = [] else . end | if ((.data?.infos? | type) // "") == "array" then .data.infos = [] else . end'
+# > 通用广告位（position=0 即开屏位，9.2.4 实测在用）
+^https?:\/\/helper\.2bulu\.com\/v\d+(?:\.\d+)*\/advert\/getUniversalAd url jsonjq-response-body '.data = []'
+# > SDK 广告配置
+^https?:\/\/helper\.2bulu\.com\/adConfig\/get url jsonjq-response-body '.data = {}'
+# > 应用入口广告配置（热启动开屏开关 adSplashShowTypeWhenHotStart 在这里）
+^https?:\/\/helper\.2bulu\.com\/getAppEntranceConfig url jsonjq-response-body 'if (.configData? | type) == "string" then .configData |= (fromjson | del(.adPlatform, .adsConfig, .adIntertitialShowType, .adIntertitialDisplayedLimit, .adIntertitialDayDisplayedMaxCount, .adSplashShowTypeWhenHotStart, .showMeBaiHeAdView, .od_adsType) | tojson) else . end'
+# > 我的页「我的小程序」推广组
+^https?:\/\/helper\.2bulu\.com\/promote\/getAppUserModule url jsonjq-response-body 'if (.data? | type) == "array" then .data |= map(select((.sort? != 2) and (.name? != "我的小程序"))) else . end'
+# > 首页顶部入口
+^https?:\/\/helper\.2bulu\.com\/v\d+(?:\.\d+)*\/home\/getNavigationBar url jsonjq-response-body 'if (.data.columns? | type) == "array" then .data.columns |= map(select((.pageType? != 6) and (.pageType? != 7))) else . end'
+# > 有赞商城独立会员广告
+^https?:\/\/shop45920354\.youzan\.com\/wscshop\/shopad\/current-ad\.json url jsonjq-response-body '.data = null'
+# > 有赞商城弹窗配置
+^https?:\/\/shop45920354\.m\.youzan\.com\/wscshop\/shopad\/pop-config-with-keys\.json url jsonjq-response-body 'if (.data? | type) == "array" then .data |= map(select(.popType? != "pop_ad")) else . end'
+
+# ===== 广告 SDK 域名拦截 · 2026-12-25 抓包新增 7 条 =====
+# 9.2.4 起开屏改由第三方聚合 SDK 独立投放，域名与墨鱼原版全部错开（host 是精确匹配，一格都不能差）：
+#   倍孜 sdk.beizi.biz / ad-api·ssp-track·adx-track.adn-plus.com.cn / sdktmp.hubcloud.com.cn
+#   旺脉 sdk-track.66mobi.com
+#   百度 imp.voiceads.cn（实测开屏为携程投放，ouid=kuaishou_97291194_bg）
+host, sdk.beizi.biz, reject
+host, ad-api.adn-plus.com.cn, reject
+host, ssp-track.adn-plus.com.cn, reject
+host, adx-track.adn-plus.com.cn, reject
+host, sdktmp.hubcloud.com.cn, reject
+host, sdk-track.66mobi.com, reject
+host, imp.voiceads.cn, reject
+
+# ===== 广告 SDK 域名拦截 · 墨鱼原版 69 条（逐字保留）=====
+host, mi.gdt.qq.com, reject
+host, ada.baidu.com, reject
+host, aden.baidu.com, reject
+host, cpro.baidustatic.com, reject
+host, cpu-openapi.baidu.com, reject
+host, mobads-pre-config.bj.bcebos.com, reject
+host, mobads-pre-config.cdn.bcebos.com, reject
+host, mobads.baidu.com, reject
+host, render-server.cdn.bcebos.com, reject
+host, wn.pos.baidu.com, reject
+host, dsp-x.jd.com, reject
+host, janapi.jd.com, reject
+host, api-htp.beizi.biz, reject
+host, api.htp.ad-scope.com.cn, reject
+host, pic.feedsads.cn, reject
+host, sdk-api.adn-plus.com.cn, reject
+host, g.fancyapi.com, reject
+host, lets.fancyapi.com, reject
+host, lftxali.fancyapi.com, reject
+host, mpcfg.fancydsp.com, reject
+host, static.fancyapi.com, reject
+host, t2.fancyapi.com, reject
+host, aa.birdgesdk.com, reject
+host, adx-bj.anythinktech.com, reject
+host, adxtk.anythinktech.com, reject
+host, api.bridgeoos.com, reject
+host, api.anythinktech.com, reject
+host, apiv4.anythinktech.com, reject
+host, cn-adx.anythinktech.com, reject
+host, cn-adxtk.anythinktech.com, reject
+host, cn-da.anythinktech.com, reject
+host, cn-tk.anythinktech.com, reject
+host, datk.anythinktech.com, reject
+host, img.anythinktech.com, reject
+host, mores.anythinktech.com, reject
+host, mores.toponad.com, reject
+host, pitk.birdgesdk.com, reject
+host, ssapi.anythinktech.com, reject
+host, tk.anythinktech.com, reject
+host, tkda.anythinktech.com, reject
+host, ujoy.anythinktech.com, reject
+host, api.shanghailingye.cn, reject
+host, jt-sdk-ios.oss-cn-beijing.aliyuncs.com, reject
+host, adx-cfg-u1.ubixioe.com, reject
+host, adx-data-u1.ubixioe.com, reject
+host, entry-su1.ubixioe.com, reject
+host, sdk-cfg.adx.adwangmai.com, reject
+host, sdk.adx.adwangmai.com, reject
+host, static.adwangmai.com, reject
+host, tstatic.66mobi.com, reject
+host, creative.bxsnews.com, reject
+host, s.funlinkads.com, reject
+host, sg.s.funlinkads.com, reject
+host, sg.t.funlinkads.com, reject
+host, t.funlinkads.com, reject
+host, creative.medproad.com, reject
+host, game.wxcjgg.cn, reject
+host, games.wxcjgg.cn, reject
+host, dsp.ads.umeng.com, reject
+host, de.ad.gameley.com, reject
+host, oss.cdn.adintl.cn, reject
+host, sdk.zhangyuyidong.cn, reject
+host, sdk6.zhangyuyidong.cn, reject
+host, sdkcfg.adintl.cn, reject
+host, sdk.1rtb.net, reject
+host, sdk.ssp.admobile.top, reject
+host, sdk.tianmu.mobi, reject
+host, cdn-adn-https-new.mtgglobals.com, reject
+host, d1tru86qrby720.cloudfront.net, reject
