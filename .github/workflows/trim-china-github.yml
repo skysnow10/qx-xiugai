@@ -1,0 +1,48 @@
+name: trim-china-github
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/trim-china-github.yml"
+permissions:
+  contents: write
+jobs:
+  trim:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Remove github lines from China.list
+        run: |
+          python3 <<'PY'
+          import re
+          gh = set()
+          for line in open("Github.list", encoding="utf-8"):
+              s = line.strip()
+              if not s or s.startswith("#"):
+                  continue
+              p = [x.strip() for x in s.split(",")]
+              if len(p) >= 2:
+                  gh.add(p[1].lower())
+          src = open("China.list", encoding="utf-8").read().split("\n")
+          out = []
+          n = 0
+          for line in src:
+              s = line.strip()
+              if s and not s.startswith("#"):
+                  p = [x.strip() for x in s.split(",")]
+                  dom = p[1].lower() if len(p) >= 2 else ""
+                  if dom in gh or re.search(r"github|ghcr\.io|gh\.io|ghe\.com|^git\.io", s.lower()):
+                      n += 1
+                      continue
+              out.append(line)
+          open("China.list", "w", encoding="utf-8").write("\n".join(out))
+          print("removed", n, "left", len(out))
+          PY
+      - name: Commit and push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add China.list
+          if git diff --quiet --cached; then echo "no change"; exit 0; fi
+          git commit -m "China.list: 移除 GitHub 相关条目, 统一交由 Github.list 分流"
+          git push
