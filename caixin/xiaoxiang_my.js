@@ -1,21 +1,39 @@
 /**
  * 小象超市 · 营销位清理
  *
- * 命中（同一脚本按 URL 分发）：
- *   1) POST /api/c/pit/poi/{poiId}/card/list          我的页「你可能想买」推荐流
- *   2) GET  /api/c/banner/poi/{poiId}/spot/{spotId}   我的页顶部横幅（默认 spot/7）
- *   3) GET  /api/c/spu/searchtipV2                    首页搜索框热词
+ * 一个脚本按 URL 分发，共 10 个入口：
+ *   1) GET  /api/c/privatedomain/entrance/getBottomFloat   首页底部企微引流浮层
+ *   2) GET  /api/c/popup/v2                                开屏 / 营销弹窗
+ *   3) GET  /api/c/spu/searchtipV2                         首页搜索框热词
+ *   4) GET  /api/c/banner/poi/{poiId}/spot/{spotId}        我的页顶部横幅
+ *   5) POST /api/c/pit/poi/{poiId}/card/list               我的页「你可能想买」推荐流
+ *   6) GET  /api/c/malluser/usercenter/templates           我的页 运营位
+ *   7) GET  /api/c/personal/center/templates               个人中心 运营位
+ *   8) GET  /api/c/mallmember/member/v1/myselfMemberGuideBar  会员引导条
+ *   9) GET  /api/c/homepage/{poiId}/home/v3                首页 中部横幅 / 频道模块
+ *  10) GET  /api/c/malluser/cart/promotion/recommendItem   购物车 换购推荐（默认关）
  *
- * MODE 只对第 1 项生效：
- *   "all" —— 清空 data.contents，整块（标题 + tab + 空态）一起消失（当前）
+ * MODE 只对第 5 项生效：
+ *   "all" —— 清空 data.contents 和 data.categoryList，整块消失（当前）
  *   "sku" —— 只清空 subModule.contents，保留 tab 外壳（会留「暂无商品」空态）
  */
 
 var MODE = "all";
 var DEBUG = true;
 var TAG = "[XX-ADS]";
-var EN_BANNER = true;
-var EN_TIP = true;
+
+var EN = {
+  floatBar: true,   // 首页底部企微浮层
+  popup: true,      // 开屏弹窗
+  tip: true,        // 搜索热词
+  banner: true,     // 我的页横幅
+  pit: true,        // 我的页推荐流
+  myOp: true,       // 我的页运营位
+  pcOp: true,       // 个人中心运营位
+  memberBar: true,  // 会员引导条
+  home: true,       // 首页中部横幅 + 频道模块
+  cart: false       // 购物车换购（默认关，怕影响下单）
+};
 
 function log() {
   if (!DEBUG) return;
@@ -38,66 +56,91 @@ function parse() {
   }
 }
 
-/* 1 我的页顶部横幅 */
-function doBanner() {
-  if (!EN_BANNER) {
-    log("横幅开关关闭，放行");
-    return $done({});
-  }
-  var p = parse();
-  if (!p) return;
-  var d = p.obj && p.obj.data;
-  if (!d || !d.bannerList) {
-    log("横幅结构不符，放行");
-    return $done({});
-  }
-  var n = d.bannerList.length;
-  if (!n) {
-    log("横幅本来就是空的，放行");
-    return $done({});
-  }
-  d.bannerList = [];
+function emit(tag, p, hit) {
   var out = JSON.stringify(p.obj);
-  log("横幅清 " + n + " 条，" + p.len + " → " + out.length + " B");
+  log(tag + " | " + hit + " | " + p.len + " → " + out.length + " B");
   return $done({ body: out });
 }
 
-/* 2 首页搜索框热词 */
-function doTip() {
-  if (!EN_TIP) {
-    log("热词开关关闭，放行");
+/* 1 首页底部企微引流浮层 */
+function doFloat() {
+  var p = parse();
+  if (!p) return;
+  var d = p.obj && p.obj.data;
+  if (!d || !d.showFloat) {
+    log("底部浮层：本来就没显示，放行");
     return $done({});
   }
+  d.showFloat = false;
+  delete d.mainPic;
+  delete d.clickButtonPic;
+  delete d.closeButtonPic;
+  delete d.jumpUrl;
+  delete d.name;
+  d.id = 0;
+  return emit("底部浮层", p, "关掉浮层");
+}
+
+/* 2 开屏 / 营销弹窗 */
+function doPopup() {
+  var p = parse();
+  if (!p) return;
+  var d = p.obj && p.obj.data;
+  if (!d || Object.keys(d).length === 0) {
+    log("弹窗：本来就是空，放行");
+    return $done({});
+  }
+  p.obj.data = {};
+  return emit("弹窗", p, "清空 data");
+}
+
+/* 3 搜索框热词 */
+function doTip() {
   var p = parse();
   if (!p) return;
   var d = p.obj && p.obj.data;
   if (!d || !d.pageId2TipWordsMap) {
-    log("热词结构不符，放行");
+    log("热词：结构不符，放行");
     return $done({});
   }
   var n = Object.keys(d.pageId2TipWordsMap).length;
   if (!n) {
-    log("热词本来为空，放行");
+    log("热词：本来为空，放行");
     return $done({});
   }
   d.pageId2TipWordsMap = {};
-  var out = JSON.stringify(p.obj);
-  log("搜索热词清 " + n + " 组，" + p.len + " → " + out.length + " B");
-  return $done({ body: out });
+  return emit("搜索热词", p, "清 " + n + " 组");
 }
 
-/* 3 我的页「你可能想买」推荐流 */
+/* 4 我的页顶部横幅 */
+function doBanner() {
+  var p = parse();
+  if (!p) return;
+  var d = p.obj && p.obj.data;
+  if (!d || !d.bannerList) {
+    log("横幅：结构不符，放行");
+    return $done({});
+  }
+  var n = d.bannerList.length;
+  if (!n) {
+    log("横幅：本来为空，放行");
+    return $done({});
+  }
+  d.bannerList = [];
+  return emit("我的页横幅", p, "清 " + n + " 条");
+}
+
+/* 5 我的页「你可能想买」推荐流 */
 function doPit() {
   var p = parse();
   if (!p) return;
   var obj = p.obj;
   var data = obj && obj.data;
-  if (!data || !data.contents || !data.contents.length) {
-    log("结构不符（无 data.contents），放行");
+  if (!data || !data.contents) {
+    log("推荐流：结构不符，放行");
     return $done({});
   }
 
-  var before = p.len;
   var modules = data.contents.length;
   var removed = 0;
   var i;
@@ -108,28 +151,157 @@ function doPit() {
   }
 
   if (MODE === "all") {
+    var tabs = data.categoryList ? data.categoryList.length : 0;
+    if (!modules && !tabs) {
+      log("推荐流：本来就是空的，放行");
+      return $done({});
+    }
     data.contents = [];
-    var outAll = JSON.stringify(obj);
-    log("推荐流整块清空 " + modules + " 个模块 / " + removed + " 条商品，" + before + " → " + outAll.length + " B");
-    return $done({ body: outAll });
+    if (data.categoryList) data.categoryList = [];
+    return emit("推荐流", p, "清 " + modules + " 模块 / " + removed + " 商品 / " + tabs + " tab");
   }
 
+  if (!modules) {
+    log("推荐流：无模块，放行");
+    return $done({});
+  }
   for (i = 0; i < modules; i++) {
     var s2 = data.contents[i] && data.contents[i].subModule;
     if (!s2 || !s2.contents) continue;
     s2.contents = [];
     if (typeof s2.total === "number") s2.total = 0;
   }
-  var outSku = JSON.stringify(obj);
-  log("推荐流保留外壳，清 " + removed + " 条商品，" + before + " → " + outSku.length + " B");
-  return $done({ body: outSku });
+  return emit("推荐流(sku)", p, "清 " + removed + " 商品，保留外壳");
+}
+
+/* 6 我的页 运营位 */
+function doMyOp() {
+  var p = parse();
+  if (!p) return;
+  var m = p.obj && p.obj.data && p.obj.data.operationModule;
+  if (!m || !m.serviceList || !m.serviceList.length) {
+    log("我的页运营位：无内容，放行");
+    return $done({});
+  }
+  var n = m.serviceList.length;
+  m.serviceList = [];
+  return emit("我的页运营位", p, "清 " + n + " 项");
+}
+
+/* 7 个人中心 运营位 */
+function doPcOp() {
+  var p = parse();
+  if (!p) return;
+  var m = p.obj && p.obj.data && p.obj.data.operationModule;
+  if (!m || !m.serviceList || !m.serviceList.length) {
+    log("个人中心运营位：无内容，放行");
+    return $done({});
+  }
+  var n = m.serviceList.length;
+  m.serviceList = [];
+  return emit("个人中心运营位", p, "清 " + n + " 项");
+}
+
+/* 8 会员引导条 */
+function doMemberBar() {
+  var p = parse();
+  if (!p) return;
+  var g = p.obj && p.obj.data && p.obj.data.guideBar;
+  if (!g || !g.showBar) {
+    log("会员引导条：本来就没显示，放行");
+    return $done({});
+  }
+  g.showBar = false;
+  delete g.backPicture;
+  delete g.btnPicture;
+  delete g.btnJumpUrl;
+  delete g.icon;
+  return emit("会员引导条", p, "关掉");
+}
+
+/* 9 首页 中部横幅 + 频道模块 */
+function doHome() {
+  var p = parse();
+  if (!p) return;
+  var d = p.obj && p.obj.data;
+  if (!d) {
+    log("首页主数据：无 data，放行");
+    return $done({});
+  }
+  var hit = [];
+  if (d.middleBanner) {
+    d.middleBanner = null;
+    hit.push("中部横幅");
+  }
+  if (d.tileModuleV2 && d.tileModuleV2.tileList && d.tileModuleV2.tileList.length) {
+    hit.push("频道模块" + d.tileModuleV2.tileList.length);
+    d.tileModuleV2.tileList = [];
+  }
+  if (!hit.length) {
+    log("首页主数据：无需改动，放行");
+    return $done({});
+  }
+  return emit("首页主数据", p, hit.join(" + "));
+}
+
+/* 10 购物车 换购推荐 */
+function doCart() {
+  var p = parse();
+  if (!p) return;
+  var d = p.obj && p.obj.data;
+  if (!d || !d.promotionItems || !d.promotionItems.length) {
+    log("购物车换购：无内容，放行");
+    return $done({});
+  }
+  var n = d.promotionItems.length;
+  d.promotionItems = [];
+  return emit("购物车换购", p, "清 " + n + " 件");
 }
 
 function run() {
   var url = ($request && $request.url) || "";
-  if (/\/api\/c\/banner\/poi\/\d+\/spot\/\d+/.test(url)) return doBanner();
-  if (/\/api\/c\/spu\/searchtipV2/.test(url)) return doTip();
-  if (/\/api\/c\/pit\/poi\/\d+\/card\/list/.test(url)) return doPit();
+
+  if (/privatedomain\/entrance\/getBottomFloat/.test(url)) {
+    if (!EN.floatBar) return $done({});
+    return doFloat();
+  }
+  if (/\/api\/c\/popup\/v2/.test(url)) {
+    if (!EN.popup) return $done({});
+    return doPopup();
+  }
+  if (/\/api\/c\/spu\/searchtipV2/.test(url)) {
+    if (!EN.tip) return $done({});
+    return doTip();
+  }
+  if (/\/api\/c\/banner\/poi\/\d+\/spot\/\d+/.test(url)) {
+    if (!EN.banner) return $done({});
+    return doBanner();
+  }
+  if (/\/api\/c\/pit\/poi\/\d+\/card\/list/.test(url)) {
+    if (!EN.pit) return $done({});
+    return doPit();
+  }
+  if (/\/api\/c\/malluser\/usercenter\/templates/.test(url)) {
+    if (!EN.myOp) return $done({});
+    return doMyOp();
+  }
+  if (/\/api\/c\/personal\/center\/templates/.test(url)) {
+    if (!EN.pcOp) return $done({});
+    return doPcOp();
+  }
+  if (/myselfMemberGuideBar/.test(url)) {
+    if (!EN.memberBar) return $done({});
+    return doMemberBar();
+  }
+  if (/\/api\/c\/homepage\/\d+\/home\/v3/.test(url)) {
+    if (!EN.home) return $done({});
+    return doHome();
+  }
+  if (/cart\/promotion\/recommendItem/.test(url)) {
+    if (!EN.cart) return $done({});
+    return doCart();
+  }
+
   log("未覆盖：" + url.replace(/^https?:\/\/[^\/]+/, "").split("?")[0] + "，放行");
   return $done({});
 }
