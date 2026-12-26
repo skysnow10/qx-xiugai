@@ -11,30 +11,52 @@
   var KEY = "sams_ads_conf";
   var url = ($request && $request.url) || "";
 
-  /* ---------- 1. 配置读写假接口 ---------- */
+  /* ---------- 1. 配置读写假接口（写入走 ?set=，不依赖请求体） ---------- */
   if (url.indexOf("__qx_sams_ads") >= 0) {
-    var method = (($request && $request.method) || "GET").toUpperCase();
-    if (method === "POST") {
-      var raw = ($request && $request.body) || "{}";
-      try {
-        JSON.parse(raw);
-      } catch (e) {
-        raw = "{}";
+    var setVal = null;
+    var qi = url.indexOf("?");
+    if (qi >= 0) {
+      var parts = url.slice(qi + 1).split("&");
+      for (var i = 0; i < parts.length; i++) {
+        var kv = parts[i].split("=");
+        if (kv[0] === "set") {
+          try {
+            setVal = decodeURIComponent(kv.slice(1).join("="));
+          } catch (e) {
+            setVal = null;
+          }
+        }
       }
-      $prefs.setValueForKey(raw, KEY);
-      $done({
-        status: "HTTP/1.1 200 OK",
-        headers: { "Content-Type": "application/json; charset=utf-8" },
-        body: JSON.stringify({ ok: true })
-      });
-    } else {
-      var conf = $prefs.valueForKey(KEY) || "{}";
-      $done({
-        status: "HTTP/1.1 200 OK",
-        headers: { "Content-Type": "application/json; charset=utf-8" },
-        body: conf
-      });
     }
+    if (!setVal) {
+      var method = (($request && $request.method) || "GET").toUpperCase();
+      if (method === "POST") {
+        setVal = ($request && $request.body) || null;
+      }
+    }
+    if (setVal) {
+      var okJson = true;
+      try {
+        JSON.parse(setVal);
+      } catch (e) {
+        okJson = false;
+      }
+      if (okJson) {
+        $prefs.setValueForKey(setVal, KEY);
+      }
+      $done({
+        status: "HTTP/1.1 200 OK",
+        headers: { "Content-Type": "application/json; charset=utf-8" },
+        body: JSON.stringify({ ok: okJson })
+      });
+      return;
+    }
+    var conf = $prefs.valueForKey(KEY) || "{}";
+    $done({
+      status: "HTTP/1.1 200 OK",
+      headers: { "Content-Type": "application/json; charset=utf-8" },
+      body: conf
+    });
     return;
   }
 
@@ -93,7 +115,7 @@
     "var on=conf[it[0]]!==false;" +
     "d.innerHTML='<span>'+it[1]+'</span><label class=\"qxSw\"><input type=\"checkbox\"'+(on?' checked':'')+" +
     "' data-k=\"'+it[0]+'\"><i></i></label>';rows.appendChild(d);});}" +
-    "fetch('/__qx_sams_ads',{headers:{Accept:'application/json'}}).then(function(r){return r.json()})" +
+    "fetch('/__qx_sams_ads?t='+Date.now()).then(function(r){return r.json()})" +
     ".then(function(c){conf=c||{};draw()}).catch(function(){draw()});" +
     "document.getElementById('qxFab').onclick=function(){document.getElementById('qxMask').style.display='block'};" +
     "document.getElementById('qxClose').onclick=function(){document.getElementById('qxMask').style.display='none'};" +
@@ -101,7 +123,7 @@
     "document.getElementById('qxSave').onclick=function(){" +
     "var ins=rows.querySelectorAll('input[data-k]');var out={};" +
     "for(var i=0;i<ins.length;i++){out[ins[i].getAttribute('data-k')]=ins[i].checked;}" +
-    "fetch('/__qx_sams_ads',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(out)})" +
+    "fetch('/__qx_sams_ads?set='+encodeURIComponent(JSON.stringify(out))+'&t='+Date.now())" +
     ".then(function(){var t=document.createElement('div');" +
     "t.textContent='已保存';t.style.cssText='position:fixed;left:50%;top:44%;transform:translateX(-50%);" +
     "background:rgba(0,0,0,.8);color:#fff;padding:10px 20px;border-radius:10px;z-index:2147483647;font-size:15px';" +
