@@ -1,0 +1,59 @@
+# --- 百度联盟（www / m / 知道 页面的联盟广告位） ---
+DOMAIN-SUFFIX,duapps.com,REJECT
+DOMAIN-SUFFIX,cpro.baidu.com,REJECT
+DOMAIN-SUFFIX,pos.baidu.com,REJECT
+DOMAIN-SUFFIX,afd.baidu.com,REJECT
+DOMAIN-SUFFIX,als.baidu.com,REJECT
+DOMAIN-SUFFIX,duclick.baidu.com,REJECT
+DOMAIN-SUFFIX,mobads.baidu.com,REJECT
+DOMAIN-SUFFIX,mobads-logs.baidu.com,REJECT
+DOMAIN-SUFFIX,nadvideo2.baidu.com,REJECT
+DOMAIN-SUFFIX,nsclick.baidu.com,REJECT
+# --- Bing / 微软广告平台 ---
+DOMAIN-SUFFIX,ads.msn.com,REJECT
+DOMAIN-SUFFIX,ads1.msn.com,REJECT
+DOMAIN-SUFFIX,ads2.msn.com,REJECT
+DOMAIN-SUFFIX,bingads.microsoft.com,REJECT
+DOMAIN-SUFFIX,rads.msn.com,REJECT
+DOMAIN-SUFFIX,mobileads.msn.com,REJECT
+# --- 知乎（App 数据与推送通道） ---
+DOMAIN-SUFFIX,appcloud2.in.zhihu.com,REJECT
+DOMAIN-SUFFIX,mqtt.zhihu.com,REJECT
+DOMAIN-SUFFIX,sugar.zhihu.com,REJECT
+# --- 网页广告 SDK（realsrv / juicyads / jads / tsyndicate / wpadmngr / magsrv） ---
+DOMAIN-SUFFIX,a.magsrv.com,REJECT
+DOMAIN-SUFFIX,wpadmngr.com,REJECT
+DOMAIN-SUFFIX,cdn.tsyndicate.com,REJECT
+DOMAIN-SUFFIX,a.realsrv.com,REJECT
+DOMAIN-SUFFIX,tsyndicate.com,REJECT
+DOMAIN-SUFFIX,realsrv.com,REJECT
+DOMAIN-SUFFIX,juicyads.com,REJECT
+DOMAIN-SUFFIX,jads.co,REJECT
+DOMAIN-SUFFIX,juicyads.in,REJECT
+DOMAIN-SUFFIX,magsrv.com,REJECT
+# --- missav 广告与跳转域 ---
+DOMAIN-SUFFIX,trackwilltrk.com,REJECT
+DOMAIN-SUFFIX,rmhfrtnd.com,REJECT
+DOMAIN-SUFFIX,video.ktkjmp.com,REJECT
+DOMAIN-SUFFIX,go.myavlive.com,REJECT
+DOMAIN-SUFFIX,gsjln04hd.com,REJECT
+DOMAIN-SUFFIX,creative.myavlive.com,REJECT
+DOMAIN-SUFFIX,cashewsforlife208.com,REJECT
+DOMAIN-SUFFIX,ingest.sentry,REJECT
+DOMAIN-SUFFIX,phloxsub73ulata.com,REJECT
+DOMAIN-SUFFIX,xxxjmp.com,REJECT
+DOMAIN-SUFFIX,pitrespite.com,REJECT
+DOMAIN-SUFFIX,alexametrics.com,REJECT
+DOMAIN-SUFFIX,designslicensedeep.com,REJECT
+DOMAIN-SUFFIX,a.bestcontentfood.top,REJECT
+DOMAIN-SUFFIX,e67repidwnfu7gcha.com,REJECT
+DOMAIN-SUFFIX,mc7clurd09pla4nrtat7ion.com,REJECT
+DOMAIN-SUFFIX,wuzbhjpvsf.com,REJECT
+# --- 成人站 广告与跳转域（porn 系三站） ---
+DOMAIN-SUFFIX,578d72001a.com,REJECT
+DOMAIN-SUFFIX,youradexchange.com,REJECT
+DOMAIN-SUFFIX,zprofuqkssny.com,REJECT
+DOMAIN-SUFFIX,vjugz.com,REJECT
+DOMAIN-SUFFIX,du0pud0sdlmzf.cloudfront.net,REJECT
+DOMAIN-SUFFIX,etahub.com,REJECT
+DOMAIN-SUFFIX,evtubescms.phncdn.com,REJECT
