@@ -75,11 +75,26 @@
   function dropAds(list) {
     if (!Array.isArray(list)) return false;
     var next = [];
+    var touched = false;
     for (var i = 0; i < list.length; i++) {
-      if (isAd(list[i])) continue;
-      next.push(list[i]);
+      var m = list[i];
+      if (!isAd(m)) {
+        next.push(m);
+        continue;
+      }
+      touched = true;
+      /* 全屏横幅类（热区入口）：保留模块骨架，只清内容，
+         否则 App 端固定高度容器会留出一大块空白 */
+      if ((m.moduleSign || "") === "hotZoneModule") {
+        m.renderContents = [];
+        if (m.moduleContent && typeof m.moduleContent === "object") {
+          if ("fullScreenStatus" in m.moduleContent) m.moduleContent.fullScreenStatus = "";
+          if ("moduleTitle" in m.moduleContent) m.moduleContent.moduleTitle = "";
+        }
+        next.push(m);
+      }
     }
-    if (next.length === list.length) return false;
+    if (!touched) return false;
     return next;
   }
 
