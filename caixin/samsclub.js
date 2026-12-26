@@ -58,13 +58,26 @@
   function isObj(v) {
     return v && typeof v === "object" && Object.keys(v).length > 0;
   }
-  function dropModules(list, black) {
+  function isAd(m) {
+    if (!m) return false;
+    var sign = m.moduleSign || "";
+    if (sign === "imageAdsModule" || sign === "hotZoneModule" || sign === "rankTopModule" || sign === "adBannerModule") {
+      return true;
+    }
+    var rcs = m.renderContents;
+    if (Array.isArray(rcs)) {
+      for (var i = 0; i < rcs.length; i++) {
+        if (rcs[i] && rcs[i].pageModuleAdvertiserId) return true;
+      }
+    }
+    return false;
+  }
+  function dropAds(list) {
     if (!Array.isArray(list)) return false;
     var next = [];
     for (var i = 0; i < list.length; i++) {
-      var m = list[i] || {};
-      if (black[m.moduleSign]) continue;
-      next.push(m);
+      if (isAd(list[i])) continue;
+      next.push(list[i]);
     }
     if (next.length === list.length) return false;
     return next;
@@ -94,10 +107,10 @@
     }
   }
 
-  /* ---- 发现页：图片广告模块（保留会员说/晒图等正常模块） ---- */
+  /* ---- 发现页：广告模块（图片广告 / 热区入口，均带广告主 ID） ---- */
   if (CONF.discover_ads && hit("batchGetDiscoverModuleData")) {
     if (data && Array.isArray(data.pageModuleVOList)) {
-      var d1 = dropModules(data.pageModuleVOList, { imageAdsModule: 1 });
+      var d1 = dropAds(data.pageModuleVOList);
       if (d1) {
         data.pageModuleVOList = d1;
         changed = true;
@@ -154,7 +167,7 @@
     if (hit("getPageModuleData") || hit("homePageRecommendByLocation")) {
       if (data && Array.isArray(data.pageModuleVOList)) {
         if (CONF.home_ads) {
-          var d2 = dropModules(data.pageModuleVOList, { imageAdsModule: 1, rankTopModule: 1 });
+          var d2 = dropAds(data.pageModuleVOList);
           if (d2) {
             data.pageModuleVOList = d2;
             changed = true;
@@ -164,13 +177,23 @@
           var list = data.pageModuleVOList;
           for (var i = 0; i < list.length; i++) {
             var m = list[i] || {};
-            var cats = m.renderContent && Array.isArray(m.renderContent.categories) ? m.renderContent.categories : null;
-            if (!cats) continue;
-            for (var j = 0; j < cats.length; j++) {
-              var cc = cats[j] && cats[j].categoryContent;
-              if (cc && Array.isArray(cc.originalItemList) && cc.originalItemList.length > 0) {
-                cc.originalItemList = [];
+            var rcs = m.renderContents;
+            if (!Array.isArray(rcs) && m.renderContent) rcs = [m.renderContent];
+            if (!Array.isArray(rcs)) continue;
+            for (var r = 0; r < rcs.length; r++) {
+              var rc = rcs[r] || {};
+              if (Array.isArray(rc.originalItemList) && rc.originalItemList.length > 0) {
+                rc.originalItemList = [];
                 changed = true;
+              }
+              var cats = Array.isArray(rc.categories) ? rc.categories : null;
+              if (!cats) continue;
+              for (var j = 0; j < cats.length; j++) {
+                var cc = cats[j] && cats[j].categoryContent;
+                if (cc && Array.isArray(cc.originalItemList) && cc.originalItemList.length > 0) {
+                  cc.originalItemList = [];
+                  changed = true;
+                }
               }
             }
           }
@@ -179,5 +202,8 @@
     }
   }
 
+  if (changed && typeof console !== "undefined" && console.log) {
+    console.log("[SAMS] cleaned " + url.split("?")[0]);
+  }
   $done(changed ? { body: JSON.stringify(root) } : {});
 })();
