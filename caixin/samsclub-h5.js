@@ -92,7 +92,7 @@
     "var d=document.createElement('div');d.className='qxRow';" +
     "var on=conf[it[0]]!==false;" +
     "d.innerHTML='<span>'+it[1]+'</span><label class=\"qxSw\"><input type=\"checkbox\"'+(on?' checked':'')+" +
-    "' data-k=\"' +it[0]+'\"><i></i></label>';rows.appendChild(d);});}" +
+    "' data-k=\"'+it[0]+'\"><i></i></label>';rows.appendChild(d);});}" +
     "fetch('/__qx_sams_ads',{headers:{Accept:'application/json'}}).then(function(r){return r.json()})" +
     ".then(function(c){conf=c||{};draw()}).catch(function(){draw()});" +
     "document.getElementById('qxFab').onclick=function(){document.getElementById('qxMask').style.display='block'};" +
