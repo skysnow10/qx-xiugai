@@ -4,7 +4,7 @@
  * 路径: checkin/tasiting.js
  *
  * ===== QX 配置 =====
- * [rewrite_local]（或用 checkin/tasiting.conf 挂 rewrite_remote）
+ * [rewrite_local]（或用 checkin/capture.conf 挂 rewrite_remote）
  * ^https:\/\/sss-web\.tastientech\.com\/api\/ url script-request-header https://raw.githubusercontent.com/skysnow10/qx-xiugai/main/checkin/tasiting.js
  *
  * [task_local]
@@ -17,10 +17,17 @@
  * 原青龙脚本只要一个 user-token（小程序请求头里那一串），没有签名也没有 wx_server，
  * 所以这里结构最简单：打开塔斯汀小程序随便点点，QX 把 user-token 抓下来，定时任务直接复用。
  * 抓包时如果出现新的 token（多账号），会追加保存，任务里逐个签到。
+ *
+ * ===== 去重规则 =====
+ * 1) 抓包阶段按 user-token 字符串判重，同一个 token 不会存两遍；
+ * 2) 任务阶段再按手机号判重：同一手机号只签一次，重复的 token 直接从本地清掉。
+ *    原因是塔斯汀的 token 会刷新（重进小程序就换一串），同一个账号会表现为多个 token，
+ *    只按 token 判重就会出现“两个账号、同一手机号、重复通知”。
  */
 
 var PREFS_AUTH = "tst_auth_info";
 var DEBUG = true;
+var MAX_ACCOUNTS = 8;
 
 var API_BASE = "https://sss-web.tastientech.com/api";
 var EP_MEMBER = "/intelligence/member/getMemberDetail";
@@ -109,8 +116,8 @@ function req(method, apiPath, token, body, auth) {
 }
 
 /* ==================== 单账号签到 ==================== */
-function signOne(token, auth) {
-  var out = { token: token, phone: "", result: "", ok: false, dead: false };
+function signOne(token, auth, seenPhones, seq) {
+  var out = { token: token, phone: "", result: "", ok: false, dead: false, dup: false, dupOf: 0 };
   return req("GET", EP_MEMBER, token, null, auth).then(function (r) {
     if (!isOk(r.json)) {
       var txt = String(r.text || "");
@@ -125,6 +132,17 @@ function signOne(token, auth) {
     var info = r.json.result || {};
     out.phone = info.phone || "";
     log("手机号 " + mask(out.phone));
+
+    if (out.phone && seenPhones && seenPhones[out.phone]) {
+      out.dup = true;
+      out.dupOf = seenPhones[out.phone];
+      out.result = "同手机号已在账号" + out.dupOf + "处理过";
+      log("同手机号已在账号" + out.dupOf + "处理过，本账号跳过");
+      return out;
+    }
+    if (out.phone) {
+      seenPhones[out.phone] = seq;
+    }
 
     return req("POST", EP_BANNER, token, { shopId: "", birthday: "", gender: 0, nickName: "", phone: "" }, auth).then(function (b) {
       var list = (b.json && b.json.result) || [];
@@ -162,7 +180,7 @@ function signOne(token, auth) {
           var mtxt = String((g.json && (g.json.message || g.json.msg)) || g.text || "");
           if (/已签|重复|已经签到/.test(mtxt)) {
             out.ok = true;
-            out.result = "今日已签到";
+            out.result = "今日已签到" + (out.phone ? "（" + mask(out.phone) + "）" : "");
             return out;
           }
           out.result = "签到失败：" + short(mtxt, 150);
@@ -196,26 +214,49 @@ function runTask() {
 
   var lines = [];
   var deadTokens = [];
+  var dupTokens = [];
+  var seenPhones = {};
   var idx = 0;
+
+  function saveTokens(removeList) {
+    if (!removeList.length) {
+      return;
+    }
+    auth.tokens = tokens.filter(function (t) {
+      return removeList.indexOf(t) < 0;
+    });
+    $prefs.setValueForKey(JSON.stringify(auth), PREFS_AUTH);
+    log("本地清理 " + removeList.length + " 个 token，剩 " + auth.tokens.length + " 个");
+  }
 
   function next() {
     if (idx >= tokens.length) {
-      if (deadTokens.length) {
-        auth.tokens = tokens.filter(function (t) {
-          return deadTokens.indexOf(t) < 0;
-        });
-        $prefs.setValueForKey(JSON.stringify(auth), PREFS_AUTH);
-      }
+      saveTokens(deadTokens.concat(dupTokens));
       var okCount = lines.filter(function (l) {
         return l.indexOf("✅") === 0;
       }).length;
-      var title = okCount === tokens.length ? "全部完成" : "部分异常";
-      finish(title, lines.join("\n"));
+      var title;
+      if (!lines.length) {
+        title = "没有可签到账号";
+      } else if (okCount === lines.length) {
+        title = "全部完成";
+      } else {
+        title = "部分异常";
+      }
+      if (dupTokens.length) {
+        title = title + "｜清理" + dupTokens.length + "个重复";
+      }
+      finish(title, lines.join("\n") || "重复账号已清理，下次只剩一个");
       return;
     }
     var token = tokens[idx++];
-    signOne(token, auth).then(function (res) {
+    signOne(token, auth, seenPhones, idx).then(function (res) {
       log("账号" + idx + " → " + res.result);
+      if (res.dup) {
+        dupTokens.push(token);
+        next();
+        return;
+      }
       lines.push((res.ok ? "✅ " : "❌ ") + "账号" + idx + "：" + res.result);
       if (res.dead) {
         deadTokens.push(token);
@@ -263,12 +304,16 @@ function capture() {
   var isNew = auth.tokens.indexOf(token) < 0;
   if (isNew) {
     auth.tokens.push(token);
+    if (auth.tokens.length > MAX_ACCOUNTS) {
+      var dropped = auth.tokens.splice(0, auth.tokens.length - MAX_ACCOUNTS);
+      log("账号超过 " + MAX_ACCOUNTS + " 个，丢弃最旧 " + dropped.length + " 个");
+    }
   }
   auth.updateTime = Date.now();
   $prefs.setValueForKey(JSON.stringify(auth), PREFS_AUTH);
   log("user-token " + mask(token) + (isNew ? "（新增，共" + auth.tokens.length + "个）" : "（已存在）"));
   if (isNew) {
-    $notify("塔斯汀", "✅ 凭证已保存", "共 " + auth.tokens.length + " 个账号，定时任务可以自动签到了");
+    $notify("塔斯汀", "✅ 凭证已保存", "共 " + auth.tokens.length + " 个，下次签到会自动按手机号去重");
   }
   $done({});
 }
