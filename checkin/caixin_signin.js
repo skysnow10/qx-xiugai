@@ -30,6 +30,12 @@ function maskPhone(p) {
   return "未知";
 }
 
+// 通知里显示的账号：手机号中间四位打码
+function who(cred) {
+  if (cred && cred.user) return maskPhone(cred.user);
+  return "UID " + ((cred && cred.uid) || "?");
+}
+
 function safeDecode(s) {
   try {
     return decodeURIComponent(String(s || ""));
@@ -179,7 +185,7 @@ function main() {
     if (state.todayMark) {
       log("already signed, streak=" + streak);
       fetchIntegral(cred, function (v) {
-        notify("今日已签", "连续第 " + streak + " 天", v === null ? "积分查询失败" : "当前共 " + v + " 积分");
+        notify("今日已签", who(cred) + " · 连续第 " + streak + " 天", v === null ? "积分查询失败" : "当前共 " + v + " 积分");
       });
       return;
     }
@@ -187,7 +193,7 @@ function main() {
       if (Number(j.code) !== 0) {
         var msg = j.msg || String(j.code);
         log("sign fail: " + msg);
-        notify("签到失败", msg, "若提示请登录，打开一次 App 积分页刷新凭证");
+        notify("签到失败", who(cred) + " · " + msg, "若提示请登录，打开一次 App 积分页刷新凭证");
         return;
       }
       var gain = Number(j.data) || 0;
@@ -198,20 +204,20 @@ function main() {
         fetchIntegral(cred, function (v) {
           notify(
             "签到成功 +" + gain + " 积分",
-            "连续第 " + k + " 天",
+            who(cred) + " · 连续第 " + k + " 天",
             v === null ? "积分查询失败" : "当前共 " + v + " 积分"
           );
         });
       }, function (e) {
-        notify("签到成功 +" + gain + " 积分", "连续天数查询失败", e);
+        notify("签到成功 +" + gain + " 积分", who(cred) + " · 连续天数查询失败", e);
       });
     }, function (e) {
       log("sign error: " + e);
-      notify("签到请求失败", e, "凭证可能已失效，重开一次 App 积分页即可刷新");
+      notify("签到请求失败", who(cred) + " · " + e, "凭证可能已失效，重开一次 App 积分页即可刷新");
     });
   }, function (e) {
     log("list error: " + e);
-    notify("查签到状态失败", e, "凭证可能已失效，重开一次 App 积分页即可刷新");
+    notify("查签到状态失败", who(cred) + " · " + e, "凭证可能已失效，重开一次 App 积分页即可刷新");
   });
 }
 
