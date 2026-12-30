@@ -1,7 +1,7 @@
 /**
  * 小象超市 · 营销位清理
  *
- * 一个脚本按 URL 分发，共 14 个入口：
+ * 一个脚本按 URL 分发，共 15 个入口：
  *   1) GET  /api/c/privatedomain/entrance/getBottomFloat   首页底部企微引流浮层
  *   2) GET  /api/c/popup/v2                                开屏 / 营销弹窗
  *   3) GET  /api/c/spu/searchtipV2                         首页搜索框热词
@@ -16,6 +16,11 @@
  *  12) GET  /api/c/jigsaw/code/category-banner-500/poi/{id}  分类页 顶部 banner
  *  13) GET  /api/c/jigsaw/code/category-list-search-default-words/poi/{id}  分类页 搜索默认词
  *  14) GET  /api/c/poi/{poiId}/direct/sku/list/v4          搜索页 小象热搜 / 限时尝鲜商品 / 小象热卖榜
+ *  15) GET  /api/c/homepage/special/area/spot/{spotId}     首页 新人会员权益区（会员卡 / 新人开卡浮层 / 0元领菜）
+ *
+ * 会员区清理粒度（第 9 / 15 项共用，2026-12-30 定）：
+ *   B 方案 —— home/v3 的 data.growCustomerArea 整块置 null；spot 的 data.memberArea 整块置 null
+ *   效果：新人开卡浮层「小象新人49元开卡抵扣券待使用」和会员权益卡一起消失，连带 0 元领菜
  *
  * MODE 只对第 5 项生效：
  *   "all" —— 清空 data.contents 和 data.categoryList，整块消失（当前）
@@ -40,7 +45,8 @@ var EN = {
   hotwords: true,   // 搜索页热词榜（含普通品类词，全清）
   catBanner: true,  // 分类页顶部 banner
   catWords: true,   // 分类页搜索框营销默认词
-  direct: true      // 搜索页 小象热搜 + 限时尝鲜商品 + 小象热卖榜
+  direct: true,     // 搜索页 小象热搜 + 限时尝鲜商品 + 小象热卖榜
+  spot: true        // 首页新人会员权益区（会员卡 + 新人开卡浮层 + 0元领菜）
 };
 
 function log() {
@@ -227,7 +233,7 @@ function doMemberBar() {
   return emit("会员引导条", p, "关掉");
 }
 
-/* 9 首页 中部横幅 + 频道模块 */
+/* 9 首页 中部横幅 + 频道模块 + 新人会员区 */
 function doHome() {
   var p = parse();
   if (!p) return;
@@ -237,6 +243,12 @@ function doHome() {
     return $done({});
   }
   var hit = [];
+  if (d.growCustomerArea && typeof d.growCustomerArea === "object") {
+    var ga = d.growCustomerArea.memberArea;
+    var gaTitle = String((ga && ga.floatingLayerTitle) || "");
+    d.growCustomerArea = null;
+    hit.push("新人会员区" + (gaTitle ? "（" + gaTitle + "）" : ""));
+  }
   if (d.middleBanner) {
     d.middleBanner = null;
     hit.push("中部横幅");
@@ -250,6 +262,27 @@ function doHome() {
     return $done({});
   }
   return emit("首页主数据", p, hit.join(" + "));
+}
+
+/* 15 首页 新人会员权益区（spot/1、spot/2 响应完全相同，只是不同 spot 参数各拉一次） */
+function doSpot() {
+  var p = parse();
+  if (!p) return;
+  var d = p.obj && p.obj.data;
+  if (!d) {
+    log("会员区：无 data，放行");
+    return $done({});
+  }
+  if (!d.memberArea || typeof d.memberArea !== "object") {
+    log("会员区：无 memberArea，放行");
+    return $done({});
+  }
+  var title = String(d.memberArea.floatingLayerTitle || "");
+  var veg = d.memberArea.memberFreeVegArea && d.memberArea.memberFreeVegArea.memberFreeVegSkuList;
+  var vegN = veg && veg.length ? veg.length : 0;
+  d.memberArea = null;
+  return emit("会员权益区", p,
+    "整块清" + (title ? "（浮层：" + title + "）" : "") + (vegN ? " + " + vegN + " 个0元领菜" : ""));
 }
 
 /* 10 购物车 换购推荐 */
@@ -366,6 +399,10 @@ function run() {
   if (/\/api\/c\/homepage\/\d+\/home\/v3/.test(url)) {
     if (!EN.home) return $done({});
     return doHome();
+  }
+  if (/\/api\/c\/homepage\/special\/area\/spot\/\d+/.test(url)) {
+    if (!EN.spot) return $done({});
+    return doSpot();
   }
   if (/cart\/promotion\/recommendItem/.test(url)) {
     if (!EN.cart) return $done({});
