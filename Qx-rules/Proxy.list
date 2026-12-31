@@ -32,6 +32,8 @@ DOMAIN-SUFFIX,bsky.app
 DOMAIN-SUFFIX,bsky.network
 DOMAIN-SUFFIX,bsky.social
 DOMAIN-SUFFIX,bullguard.com
+DOMAIN-SUFFIX,bnghgs.cn,PROXY
+DOMAIN-SUFFIX,bustvg.cn,PROXY
 DOMAIN-SUFFIX,cachefly.com
 DOMAIN-SUFFIX,cachefly.net
 DOMAIN-SUFFIX,castbox.fm
@@ -102,6 +104,7 @@ DOMAIN-SUFFIX,huffpost.com
 DOMAIN-SUFFIX,huggingface.com
 DOMAIN-SUFFIX,happy.bigmess.org
 DOMAIN-SUFFIX,hellotik.app
+DOMAIN-SUFFIX,huangguoai.com,PROXY
 DOMAIN-SUFFIX,i-cable.com
 DOMAIN-SUFFIX,imageglass.org
 DOMAIN-SUFFIX,imgur.com
